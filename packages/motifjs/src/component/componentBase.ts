@@ -18,7 +18,7 @@ import { attrHolds, forgetHolds } from "./attrHold";
 import { controlClass } from "./controlClass";
 import { ComponentBaseOptions, ElementType, EventArgs, HtmlElementEvents, OptionalParams, RouterClassingSettings, shimAnimation, VisibilityChangedEventArgs } from "./types";
 import { Flags, UnwrapValueRefs } from "../store/common";
-import { getTransitionInfo, runCssTransition, TransitionProps } from "../common/transition";
+import { finishWhenHidden, getTransitionInfo, runCssTransition, TransitionProps } from "../common/transition";
 import { callReported, formatMotifMessage, motifError, MotifError, reportError, reportWarning } from "../common/diagnostics";
 import { ComponentMotif } from "./ComponentMotif";
 import { ServiceProvider, pinServiceOwner, recordServiceOwner, releaseServiceOwner, retireServiceOwner, unpinServiceOwner } from "../dependencyInjection/ServiceProvider";
@@ -225,15 +225,26 @@ function createTransitionApi(owner: ComponentBase): TransitionApi {
                                         } catch { }
                                 };
 
-                                x.addEventListener('finish', () => {
+                                let resolved = false;
+                                const finishRun = () => {
+                                        if (resolved) return;
+                                        resolved = true;
                                         resolve && resolve();
+                                };
+
+                                x.addEventListener('finish', () => {
+                                        finishRun();
                                         safeCleanup();
                                 });
 
                                 x.oncancel = () => {
                                         safeCleanup();
-                                        resolve && resolve();
+                                        finishRun();
                                 };
+                                finishWhenHidden(x, windowOf(element), () => {
+                                        safeCleanup();
+                                        finishRun();
+                                });
                                 return x;
                         }
                         else {

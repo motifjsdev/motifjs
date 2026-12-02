@@ -132,6 +132,31 @@ export function resolveTransitionClasses(props: TransitionProps, phase: Transiti
     };
 }
 
+export function isDocumentHidden(win: any): boolean {
+    try { return win?.document?.visibilityState === 'hidden'; } catch { return false; }
+}
+
+export function onDocumentHidden(win: any, run: () => void): () => void {
+    const doc = win?.document;
+    if (!doc || typeof doc.addEventListener !== 'function') return () => { };
+    const listener = () => { if (doc.visibilityState === 'hidden') run(); };
+    doc.addEventListener('visibilitychange', listener);
+    return () => { try { doc.removeEventListener('visibilitychange', listener); } catch { } };
+}
+
+export function finishWhenHidden(animation: Animation, win: any, end: () => void): void {
+    const stop = () => {
+        try { animation.finish(); } catch { try { animation.cancel(); } catch { } }
+        queueMicrotask(end);
+    };
+    if (isDocumentHidden(win)) {
+        stop();
+        return;
+    }
+    const off = onDocumentHidden(win, stop);
+    animation.finished.then(off, off);
+}
+
 export function runCssTransition(el: Element, props: TransitionProps, phase: TransitionPhase, done: () => void, appear: boolean = false): () => void {
     if (props.css === false) {
         done();
@@ -146,6 +171,7 @@ export function runCssTransition(el: Element, props: TransitionProps, phase: Tra
     let guardTimer: any = undefined;
     let endEvent: string | null = null;
     let endHandler: ((e: any) => void) | null = null;
+    let offHidden: (() => void) | null = null;
 
     const cleanup = () => {
         removeC(classes.from);
@@ -153,6 +179,7 @@ export function runCssTransition(el: Element, props: TransitionProps, phase: Tra
         removeC(classes.active);
         if (guardTimer !== undefined) { try { win.clearTimeout(guardTimer); } catch { } guardTimer = undefined; }
         if (endEvent && endHandler) { try { el.removeEventListener(endEvent, endHandler); } catch { } endHandler = null; }
+        if (offHidden) { offHidden(); offHidden = null; }
     };
     const finish = () => {
         if (finished) return;
@@ -160,6 +187,11 @@ export function runCssTransition(el: Element, props: TransitionProps, phase: Tra
         cleanup();
         try { done(); } catch { }
     };
+
+    if (isDocumentHidden(win)) {
+        queueMicrotask(finish);
+        return finish;
+    }
 
     addC(classes.from);
     addC(classes.active);
@@ -169,6 +201,7 @@ export function runCssTransition(el: Element, props: TransitionProps, phase: Tra
         if (typeof win.requestAnimationFrame === 'function') { win.requestAnimationFrame(() => cb()); } else { win.setTimeout(cb, 16); }
     };
 
+    offHidden = onDocumentHidden(win, finish);
     nextFrame(() => {
         if (finished) return;
         removeC(classes.from);
