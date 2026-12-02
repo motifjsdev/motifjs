@@ -80,6 +80,7 @@ All notable changes to `@motifx/core`, `@motifx/compiler` and `@motifx-community
 
 ### Fixed
 
+- A transition in a hidden document (a background tab) no longer holds the content back. One that starts while the document is hidden ends at once, and a running one ends when the document becomes hidden. Before, a route change, a conditional branch or `frame.navigate` in a background tab released the leaving content only when the tab was shown again, so the timers and connections it had started kept running. This covers CSS class transitions and `motif.options.transition.in/out` keyframes; a `transition.run` callback runs once.
 - Compiler: a ternary branch that is not markup behaves as the same expression written alone in child position: a call places the component it returns, or live text, and is evaluated again when a value it read changes; a `.map` builds a live list; `&&`, `??` and `||` work as they do alone; an array or a `new` instance is placed. Before, such a branch was bound as text. A `switch` branch compiles as before.
 - `Frame.navigate` with text (a string, a number, a boolean or a bigint, also inside an array) places it as a text node and releases it like any other page: the next navigation or `flush()` removes it, so a `switch` branch or a `when` whose content is text no longer leaves it behind.
 - Compiler: a spread on a component tag no longer overrides the props written after it (`<TextBox {...props} readOnly disabled/>` kept `readOnly` and `disabled` from `props`); props and spreads, `ref` included, are written in source order.
