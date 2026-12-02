@@ -427,7 +427,7 @@ describe('a RouterView built after the navigation finished', () => {
     test('after restartRouter the new router fills a rebuilt outlet and the old one does not', async () => {
         await start([{ path: '/', control: Shell, childs: [child('/', () => new Page('home'))] }]);
         await app.restartRouter();
-        await tick(60);
+        await waitFor(() => live('home').length === 1);
         expect(live('home').length).toBe(1);
         await Shell.last.show(outlet('second'));
         await tick();

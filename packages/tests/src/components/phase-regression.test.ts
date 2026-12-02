@@ -10,7 +10,7 @@
  */
 
 import { Component, ComponentBase, Frame, Lazy, reactive } from '@motifx/core';
-import { wait, createTestContainer, cleanupTestContainer } from '../helpers/test-utils';
+import { wait, waitFor, createTestContainer, cleanupTestContainer } from '../helpers/test-utils';
 
 describe('Faz regresyonları', () => {
     let container: HTMLElement;
@@ -289,7 +289,7 @@ describe('Faz regresyonları', () => {
             const el = comp.element as HTMLElement;
 
             const disposePromise = comp.dispose();
-            await wait(30); // rAF sonrası, süre dolmadan
+            await waitFor(() => el.classList.contains('slide-leave-to'), 3000, 5); // rAF sonrası, süre dolmadan
             expect(el.classList.contains('slide-leave-active')).toBe(true);
             expect(el.classList.contains('slide-leave-to')).toBe(true);
             expect(container.contains(el)).toBe(true); // henüz sökülmedi

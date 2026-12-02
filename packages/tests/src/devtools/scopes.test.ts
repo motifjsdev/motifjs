@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Application, Component, RouteItem } from '@motifx/core';
+import { waitFor } from '../helpers/test-utils';
 
 const tick = (ms = 40) => new Promise(r => setTimeout(r, ms));
 
@@ -74,7 +75,7 @@ describe('devtools scopes', () => {
         expect(first.pins).toBe(0);
         expect(first.services).toContainEqual({ token: 'Svc', lifetime: 'scoped', instance: { kind: 'object', type: 'Svc', keys: 1 } });
         await app.router.navigate('/b');
-        await tick();
+        await waitFor(() => scopes().filter(s => s.kind === 'navigation').length === 1, 3000, 5);
         const after = scopes().filter(s => s.kind === 'navigation');
         expect(after).toHaveLength(1);
         expect(after[0].id).not.toBe(first.id);

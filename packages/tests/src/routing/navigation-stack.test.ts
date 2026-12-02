@@ -406,7 +406,10 @@ describe('Navigation stack', () => {
             await start({ retain: true, depth: 3 });
             const targets = ['/a', '/b', '/c', '/d'];
             for (let i = 0; i < 40; i++) await app.navigate(targets[i % 4] + (i % 4 === 0 ? '' : ''), { force: true } as any);
-            await tick();
+            await waitFor(() => {
+                const alive = Page.all.filter(p => !p.isDisposed).length;
+                return alive <= 4 && host.querySelectorAll('.page').length === alive;
+            });
 
             const alive = Page.all.filter(p => !p.isDisposed);
             expect(alive.length).toBeLessThanOrEqual(4);

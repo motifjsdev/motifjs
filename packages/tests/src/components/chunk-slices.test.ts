@@ -11,6 +11,16 @@ const until = async (done: () => boolean, ms = 3000) => {
         await tick(5);
     }
 };
+const afterFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const holdFrames = () => {
+    const raf = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => held.push(cb)) as any;
+    return () => {
+        window.requestAnimationFrame = raf;
+        held.splice(0).forEach((cb) => raf(cb));
+    };
+};
 
 class Row extends Component<HTMLLIElement> {
     mounted = 0;
@@ -145,12 +155,18 @@ describe('x-chunk: children of an element are built in slices', () => {
     test('adding at an index while others wait keeps the order', async () => {
         const list = new Component('ul', { 'x-chunk': 1 });
         app.run(host, list);
-        const rows = [new Row(0), new Row(1), new Row(2)];
-        list.controls.add(...rows);
-        await tick(0);
-        list.controls.add(1, new Row(9));
         const ul = list.element as HTMLUListElement;
-        expect(liCount(ul)).toBe(2);
+        await afterFrame();
+        const release = holdFrames();
+        try {
+            const rows = [new Row(0), new Row(1), new Row(2)];
+            list.controls.add(...rows);
+            await tick(0);
+            list.controls.add(1, new Row(9));
+            expect(liCount(ul)).toBe(2);
+        } finally {
+            release();
+        }
         await until(() => liCount(ul) === 4);
         expect(texts(ul)).toEqual(['0', '9', '1', '2']);
     });
