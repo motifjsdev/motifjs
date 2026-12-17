@@ -39,6 +39,7 @@ export const motifMessages = {
     MJX129: (callback: 'onfulfilled' | 'onrejected') => `The ${callback} callback given to using threw.`,
     MJX130: () => `Building a chunked child failed.`,
     MJX131: () => `A component that is already disposed was given to a Frame and was not placed. A ternary, && or switch branch releases its content when the branch is left, so a ready instance kept in a variable or in this.childs does not come back. Keep it with x-wait or x-display, or create it inside the branch.`,
+    MJX132: (cls: string, member: string, hook: string) => `${cls} defines ${member}, but lifecycle hooks are called by their camelCase names only, so it never runs. Rename it to ${hook}.`,
 
     MJX201: () => `ListBinding: renderFn must return a component instance, a component class, or a factory function.`,
     MJX202: (key: unknown, index: number) => `ListBinding: duplicate key "${String(key)}" at index ${index}. Rows are matched by the item object, not by key, so rendering is not affected; keep keys unique so they identify items.`,

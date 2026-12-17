@@ -438,6 +438,28 @@ function reservedMemberProblems(c: ComponentBase): Array<[string, 'method' | 'fi
         return problems;
 }
 
+const LIFECYCLE_METHODS = ['initializeComponent', 'oninitializeComponent', 'onElementCreating', 'onBuilding', 'onBuilt', 'onMounted', 'onInitializing', 'onInitialized', 'onDisposing', 'onDisposed', 'onConfig', 'onConfigured', 'onVisibilityChanged', 'onActivated', 'onDeactivated'];
+const LIFECYCLE_BY_LOWER = new Map(LIFECYCLE_METHODS.map(hook => [hook.toLowerCase(), hook]));
+
+function misspelledHooks(c: ComponentBase): Array<[string, string]> {
+        const found: Array<[string, string]> = [];
+        const seen = new Set<string>();
+        const check = (member: string, value: unknown) => {
+                if (seen.has(member)) return;
+                seen.add(member);
+                const hook = LIFECYCLE_BY_LOWER.get(member.toLowerCase());
+                if (hook !== undefined && hook !== member && typeof value === 'function') found.push([member, hook]);
+        };
+        for (const member of Object.keys(c)) check(member, (c as any)[member]);
+        for (let p = Object.getPrototypeOf(c); p && p !== ComponentBase.prototype; p = Object.getPrototypeOf(p)) {
+                for (const member of Object.getOwnPropertyNames(p)) {
+                        const d = Object.getOwnPropertyDescriptor(p, member);
+                        check(member, d && 'value' in d ? d.value : undefined);
+                }
+        }
+        return found;
+}
+
 export function checkReservedMembers(c: ComponentBase): void {
         if (!isDevLike()) return;
         const ctor = (c as any)?.constructor;
@@ -446,6 +468,9 @@ export function checkReservedMembers(c: ComponentBase): void {
         const name = ctor.name || 'An anonymous component class';
         for (const [member, how] of reservedMemberProblems(c)) {
                 reportWarning('MJX128', [name, member, how]);
+        }
+        for (const [member, hook] of misspelledHooks(c)) {
+                reportWarning('MJX132', [name, member, hook]);
         }
 }
 
