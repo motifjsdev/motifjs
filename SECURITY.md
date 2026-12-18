@@ -4,11 +4,12 @@
 
 | Package | Version | Supported |
 | --- | --- | --- |
-| `@motifx/core` | 1.x | Yes |
-| `@motifx/compiler` | 1.x | Yes |
+| `@motifx/core` | 2.x | Yes |
+| `@motifx/compiler` | 2.x | Yes |
+| `@motifx/core`, `@motifx/compiler` | 1.x | No |
 | `movijs` | all | No |
 
-Fixes are released as new 1.x versions. Please update to the latest 1.x release before reporting.
+Fixes are released as new 2.x versions. Please update to the latest 2.x release before reporting.
 
 ## Reporting a vulnerability
 

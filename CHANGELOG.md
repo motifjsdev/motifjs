@@ -2,7 +2,9 @@
 
 All notable changes to `@motifx/core`, `@motifx/compiler` and `@motifx-community/skills`. The three packages move together: one version number, one entry.
 
-## 1.2.0
+## 2.0.0
+
+Published from the `1.2.0-rc` release candidates. The changes below break code written for 1.1.0, so the version is a major one.
 
 ### Migration notes from 1.1.0
 
