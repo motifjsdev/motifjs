@@ -603,7 +603,7 @@ export class Application {
         return this._isDevelopment;
     }
 
-    /** Enable reactive leak monitoring (dev önerilir) */
+    /** Enable reactive leak monitoring (recommended in development) */
     public useReactiveMonitor(opts: { enabled?: boolean; threshold?: number; name?: string; dependencies?: number; scans?: boolean } = {}): this {
         safeCallSilent(() => { configureReactivityLeakMonitor(opts); }, 'Application.useReactiveMonitor.core');
         return this;

@@ -4,7 +4,7 @@ import { printDiagnostics, type MotifDiagnostic } from "./diagnostics";
 import { printExplanations, formatExplanations, type MotifExplanation, type ExplainReactivity, type ExplainSite } from "./explain";
 import { lintProject, lintProgram, type LintOptions } from "./lint";
 
-/** Kaynağı derleyip her JSX ifadesinin neye indiğini döndürür (kod üretilmez, yalnızca kayıt). */
+/** Compiles the source and returns what each JSX expression compiles to (no code is generated, only the record). */
 export function explain(code: string, filename: string): MotifExplanation[] {
     const c = new Compiler();
     c.explain(code, filename);

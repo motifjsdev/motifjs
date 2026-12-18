@@ -55,7 +55,7 @@ type MethodLikeProps = {
     onConfig?: (sender: ComponentBase, e: EventArgs) => void;
     onBuilding?: (sender: ComponentBase, e: EventArgs) => void;
     onBuilt?: (sender: ComponentBase, e: EventArgs) => void;
-    /** Element canlı DOM'a (document) bağlandığında bir kez; focus/ölçüm gibi işler için. */
+    /** Once, when the element is attached to the live DOM (document); for work such as focus or measuring. */
     onMounted?: (sender: ComponentBase, e: EventArgs) => void;
     onConfigured?: (sender: ComponentBase, e: EventArgs) => void;
     onInitializing?: (sender: ComponentBase, e: EventArgs) => void;
@@ -161,7 +161,7 @@ export type __attr = {
     "x-initialized"?: (sender: ComponentBase, e: EventArgs) => void;
     onBuilding?: (sender: ComponentBase, e: EventArgs) => void;
     onBuilt?: (sender: ComponentBase, e: EventArgs) => void;
-    /** Element canlı DOM'a (document) bağlandığında bir kez;*/
+    /** Once, when the element is attached to the live DOM (document). */
     onMounted?: (sender: ComponentBase, e: EventArgs) => void;
     onConfig?: (sender: ComponentBase, e: EventArgs) => void;
     onConfigured?: (sender: ComponentBase, e: EventArgs) => void;

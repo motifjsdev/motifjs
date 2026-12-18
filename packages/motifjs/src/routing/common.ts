@@ -115,14 +115,14 @@ export type RouteInfo = {
     chain: RouteItem[];
 }
 
-/** `motifjs-router-navigated` olayının (`app.onRouterChanged`) yükü. */
+/** Payload of the `motifjs-router-navigated` event (`app.onRouterChanged`). */
 export type RouterNavigatedEventArgs = {
     uri: string;
     params: Record<string, any>;
     meta: Record<string, any>;
     route: RouteItem | null;
     ok: boolean;
-    /** Açılış (ilk) navigasyonu mu? */
+    /** Is this the opening (first) navigation? */
     initial: boolean;
     redirectedFrom?: string;
     direction?: NavigationDirection;

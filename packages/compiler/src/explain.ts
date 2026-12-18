@@ -7,7 +7,7 @@ const generate: (node: any, opts?: any) => { code: string } =
     ((generatorNs as any).default?.default ?? (generatorNs as any).default ?? generatorNs) as any;
 
 
-/** İfadenin JSX içindeki konumu. */
+/** Where the expression sits in the JSX. */
 export type ExplainSite =
     | 'child'
     | 'element'
@@ -24,18 +24,18 @@ export interface MotifExplanation {
     file: string;
     line: number | null;
     column: number | null;
-    /** Konum türü. */
+    /** Kind of position. */
     site: ExplainSite;
-    /** İfade şekli */
+    /** Shape of the expression */
     shape: string;
-    /** Kaynak parça (tek satıra indirgenmiş, kırpılmış). */
+    /** Source text (folded to one line, trimmed). */
     source: string;
-    /** İndiği çağrı — üretilmiş koddan alınır, tahmin değildir. */
+    /** The call it compiles to, taken from the generated code, not guessed. */
     lowered: string;
     reactive: ExplainReactivity;
-    /** Bağımlılık yüzeyi: hangi okumalar bu bağı yeniden tetikler. */
+    /** Dependency surface: which reads trigger this binding again. */
     deps: string;
-    /** Serbest not (tuzak, sözleşme). */
+    /** Free note (trap, contract). */
     note?: string;
 }
 

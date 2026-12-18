@@ -1746,7 +1746,7 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
         public set bindings(value: BindingCollection) {
                 this._bindings = value;
         }
-        /** style(fn) izleyicisi: tek tek tutulur, yeniden çağrıda önceki durdurulur. */
+        /** Watchers of style(fn): kept one by one; a new call stops the previous one. */
         private _styleFx?: { stop: () => void; binding: IBaseBinding; pins: Map<string, any> };
 
         public useModel<TModel>(modelCtor: TModel): UnwrapValueRefs<TModel> {
@@ -1871,9 +1871,9 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
         public onConfig?(sender: ComponentBase, e: EventArgs): void;
         public onConfigured?(sender: ComponentBase, e: EventArgs): void;
         public onVisibilityChanged?(sender: ComponentBase, e: VisibilityChangedEventArgs): void;
-        /** keepAlive rota bileşeni outlet'ten ayrılıp önbelleğe alındığında (RoutingEngine) tetiklenir. */
+        /** Fires when a keepAlive route component leaves its outlet and is cached (RoutingEngine). */
         public onDeactivated?(sender: ComponentBase, e: EventArgs): void;
-        /** keepAlive rota bileşeni önbellekten outlet'e yeniden bağlandığında (RoutingEngine) tetiklenir. */
+        /** Fires when a keepAlive route component is attached to its outlet again from the cache (RoutingEngine). */
         public onActivated?(sender: ComponentBase, e: EventArgs): void;
         public view?(): ComponentBase;
         private _scopedContext?: Application;
@@ -2513,7 +2513,7 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
                 if (eventDispatchDepth === 0) compactEventRecords(this);
                 return this;
         }
-        /** Süren bertaraf: ikinci bir dispose/disposeAsync çağrısı yenisini başlatmaz, bunu bekler. */
+        /** The dispose in progress: a second dispose/disposeAsync call does not start another one, it waits for this one. */
         private _disposing?: Promise<void>;
 
         public override dispose(options: IDisposeOptions = { deep: true }): Promise<void> {

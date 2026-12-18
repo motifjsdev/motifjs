@@ -260,8 +260,8 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
     }
 
     /**
-     * dataRequest'i çağırır. `watch` açıksa çağrının senkron kısmında okunan reaktif veriyi izler;
-     * değişince yeniden yükleme planlar. Aksi hâlde çağrı hiçbir dış effect'e bağımlılık sızdırmaz.
+     * Calls dataRequest. With `watch` on, it tracks the reactive data read in the synchronous part of the call
+     * and schedules a reload when that data changes. Otherwise the call leaks no dependency to an outer effect.
      */
     private _request(request: VirtualizationDataRequest, watch: boolean): Promise<VirtualizationDataResponse<T>> {
         const call = (): Promise<VirtualizationDataResponse<T>> => {
@@ -306,7 +306,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
         });
     }
 
-    /** Yüklü aralığı (0..currentPage) tek istekte yeniden alır; içerik yanıt gelene kadar kalır. */
+    /** Fetches the loaded range (0..currentPage) again in one request; the content stays until the response arrives. */
     private async _reloadLoaded(): Promise<void> {
         const seq = ++this._loadSeq;
         const pageSize = this.props.pageSize || 50;

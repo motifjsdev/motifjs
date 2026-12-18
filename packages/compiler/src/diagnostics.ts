@@ -25,7 +25,7 @@ export function endCollect(): MotifDiagnostic[] {
     return out;
 }
 
-/** Uyarıları terminale yazar. Vite/Rollup eklentileri derleme sonunda çağırır. */
+/** Writes the warnings to the terminal. The Vite and Rollup plugins call it at the end of the build. */
 export function printDiagnostics(list: MotifDiagnostic[]): void {
     for (const d of list) {
         const where = d.line === null ? d.file : `${d.file}:${d.line}`;

@@ -109,7 +109,7 @@ export class ServiceCollection {
         return null;
     }
 
-    /** `@Injectable` ile işaretlenmiş ama henüz kaydedilmemiş bir token var mı? */
+    /** Is there a token marked with `@Injectable` that has not been registered yet? */
     public canAutoRegister(token: any): boolean {
         return !this.descriptors.has(token) && autoRegistry.has(token);
     }

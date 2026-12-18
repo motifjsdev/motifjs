@@ -114,7 +114,7 @@ export class controlAttribute<ElementType extends ElementTypes> implements IAttr
     private get _attrMap(): Map<string | symbol, any> { return attrHolds.writer === this ? NO_RECORD : (this._attrMapStore ??= new Map()); }
     private get _watchers(): Map<string | symbol, { stop: () => void, binding?: IBaseBinding }> { return this._watchersStore ??= new Map(); }
 
-    /** @deprecated Tek kaynak `_attrMap`; geriye dönük okuma için türetilmiş görünüm. */
+    /** @deprecated The single source is `_attrMap`; a view derived from it for reading the old way. */
     get attributes(): { name: string, value: any }[] {
         return Array.from(this._attrMap.entries(), ([name, value]) => ({ name: String(name), value }));
     }

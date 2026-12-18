@@ -6,9 +6,9 @@ import { isDirective } from './motifParser';
 
 
 export interface LintOptions {
-    /** tsconfig yolu. Varsayılan: `./tsconfig.json`. */
+    /** Path of the tsconfig. Default: `./tsconfig.json`. */
     project?: string;
-    /** Yalnızca bu dosyalar (mutlak ya da proje köküne göre). Verilmezse programın tüm kaynakları. */
+    /** Only these files (absolute or relative to the project root). When not given, every source of the program. */
     files?: string[];
 }
 
@@ -167,7 +167,7 @@ function superCallFindings(sf: ts.SourceFile, checker: ts.TypeChecker): MotifDia
     return out;
 }
 
-/** tsconfig'den program kurup denetler. CLI bunu kullanır. */
+/** Builds a program from the tsconfig and checks it. The CLI uses it. */
 export function lintProject(options: LintOptions = {}): MotifDiagnostic[] {
     const projectPath = options.project ?? 'tsconfig.json';
     const configFile = ts.findConfigFile(process.cwd(), ts.sys.fileExists, projectPath) ?? projectPath;
