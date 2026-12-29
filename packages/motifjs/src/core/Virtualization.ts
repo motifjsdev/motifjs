@@ -56,6 +56,7 @@ export interface VirtualizationProps<T> {
 }
 
 type VirtualizationInnerState<T> = Omit<VirtualizationState<T>, 'data'> & { dataRevision: number };
+type VirtualizationRowFailure = { index: number; error: unknown };
 type VirtualizationAnchor = { keys: unknown[]; values: unknown[]; offsets: number[]; visible: number };
 
 export class Virtualization<T = any> extends Component<HTMLDivElement, VirtualizationProps<T>> {
@@ -457,11 +458,21 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             return;
         }
         for (const [key, c] of this._cache) {
-            if (!c.isDisposed && this._rowStays(key, c, counts)) continue;
-            this._cache.delete(key);
-            if (c.parent === this._virtualContent) controls.silentUnlink(c);
-            if (!c.isDisposed) void c.dispose();
+            if (!c.isDisposed && !(c as any).__rowFailed && this._rowStays(key, c, counts)) continue;
+            this._dropRow(key, c);
         }
+    }
+
+    private _releaseFailedRows(): void {
+        for (const [key, c] of this._cache) {
+            if ((c as any).__rowFailed) this._dropRow(key, c);
+        }
+    }
+
+    private _dropRow(key: unknown, c: ComponentBase): void {
+        this._cache.delete(key);
+        if (c.parent === this._virtualContent) this._virtualContent.controls.silentUnlink(c);
+        if (!c.isDisposed) void c.dispose();
     }
 
     private _rowStays(key: unknown, c: ComponentBase, counts: Map<object, number>): boolean {
@@ -636,8 +647,9 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
 
         const rows: ComponentBase[] = new Array(last - first);
         const keep = new Set<ComponentBase>();
+        const failures: VirtualizationRowFailure[] = [];
         for (let i = first; i < last; i++) {
-            const c = this._rowFor(view[i], i);
+            const c = this._rowFor(view[i], i, failures);
             rows[i - first] = c;
             keep.add(c);
         }
@@ -651,7 +663,14 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             const c = rows[pos];
             if (inDom[pos] === c) continue;
             if (c.parent === this._virtualContent) this._detachRow(c);
-            this._virtualContent.controls.insert(pos, c);
+            try {
+                this._virtualContent.controls.insert(pos, c);
+            } catch (error) {
+                const index = first + pos;
+                failures.push({ index, error });
+                this._dropRow((c as any).__listKey, c);
+                this._virtualContent.controls.insert(pos, this._failedRow(view[index], index));
+            }
         }
         this._first = first;
         this._drawnHeight = h;
@@ -659,6 +678,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
         this._bottomSpacer.style({ height: bottomPx + 'px' });
 
         this._evictCache(Math.max(200, (last - first) * 3));
+        if (failures.length > 0) reportError('MJX213', failures[0].error, failures[0].index, failures.length - 1);
 
         if (this.props.autoLoad !== false && this._state.hasMore && !this._isLoadingMore && total < last + overscan) {
             void this._loadMore();
@@ -681,7 +701,18 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
         return occurrence === 0 ? raw : this._occurrenceKey(raw, occurrence);
     }
 
-    private _rowFor(item: T, index: number): ComponentBase {
+    private _failedRow(item: T, index: number): ComponentBase {
+        const key = this._keyFor(item, index);
+        const row = new Component<HTMLDivElement>('div');
+        row.element.style.cssText = `height: ${this._offsetOf(index + 1) - this._offsetOf(index)}px;`;
+        (row as any).__rowFailed = true;
+        (row as any).__listItemRef = item;
+        (row as any).__listKey = key;
+        this._cache.set(key, row);
+        return row;
+    }
+
+    private _rowFor(item: T, index: number, failures: VirtualizationRowFailure[]): ComponentBase {
         const key = this._keyFor(item, index);
         let component = this._cache.get(key);
         if (component && component.isDisposed) {
@@ -693,8 +724,13 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             this._cache.set(key, component);
             return component;
         }
-        const rendered = this.props.itemTemplate(item, index);
-        component = rendered instanceof ComponentBase ? rendered : new Component(rendered);
+        try {
+            const rendered = this.props.itemTemplate(item, index);
+            component = rendered instanceof ComponentBase ? rendered : new Component(rendered);
+        } catch (error) {
+            failures.push({ index, error });
+            return this._failedRow(item, index);
+        }
         (component as any).__listItemRef = item;
         (component as any).__listKey = key;
         this._cache.set(key, component);
@@ -799,6 +835,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             if (typeof this.props.itemHeight === 'function') this._computeOffsets();
             else this._offsets = null;
             this._holdScroll(this._anchorTop(anchor) ?? top);
+            this._releaseFailedRows();
             this.renderViewport();
         });
     }
