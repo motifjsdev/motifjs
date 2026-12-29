@@ -73,6 +73,8 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
     private _occurrence: number[] = [];
     private _occurrenceKeys = new WeakMap<object, object[]>();
 
+    private static readonly MAX_EMPTY_PAGES = 30;
+    private _emptyPages = 0;
     private _isLoadingMore = false;
     private _emptyRendered: boolean = false;
     private _renderPending = false;
@@ -406,7 +408,9 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
         } finally {
             this._isLoadingMore = false;
         }
-        if (!this.isDisposed && seq === this._loadSeq && !this._state.error && this._wantsMore()) void this._loadMore();
+        if (this.isDisposed || seq !== this._loadSeq || this._state.error || !this._wantsMore()) return;
+        if (this._emptyPages < Virtualization.MAX_EMPTY_PAGES) void this._loadMore();
+        else if (this._emptyPages === Virtualization.MAX_EMPTY_PAGES) reportWarning('MJX214', [this._emptyPages]);
     }
 
     private _wantsMore(): boolean {
@@ -422,6 +426,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
     private _setItems(items: T[]): void {
         this._data = items;
         this._ownsData = false;
+        this._emptyPages = 0;
         this._state.dataRevision++;
     }
 
@@ -431,6 +436,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             this._ownsData = true;
         }
         for (let i = 0; i < items.length; i++) this._data.push(items[i]);
+        this._emptyPages = items.length > 0 ? 0 : this._emptyPages + 1;
         this._state.dataRevision++;
     }
 

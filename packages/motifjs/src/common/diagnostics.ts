@@ -54,6 +54,7 @@ export const motifMessages = {
     MJX211: (id: number, kind: string, name: string) => `Operation ${id} (${kind}${name ? ' ' + name : ''}) was resumed after it ended; its writes are still recorded under it. End an operation after its last write, or use startOperation/endOperation for work that spans callbacks.`,
     MJX212: (action: string) => `Cannot ${action}: this is a read-only view made with asReadonly(). Change the data through the reactive object the view was made from.`,
     MJX213: (index: number, more: number) => `Building the list row at index ${index} threw${more > 0 ? `, and ${more} more ${more === 1 ? 'row' : 'rows'} in the same update` : ''}. The other rows are shown; a row that threw is tried again on the next update of the list.`,
+    MJX214: (count: number) => `Virtualization: ${count} pages in a row came back empty with hasMore: true; the next page is not requested until the list is scrolled or refreshed. Return hasMore: false from dataRequest when no page is left.`,
 
     MJX301: (outlet: string, ms: number) => `RouterView outlet '${outlet}' was not built within ${ms} ms, so the route chain cannot be mounted. Does the layout component render a <RouterView>?`,
     MJX302: (name: string) => `Named route '${name}' was not found.`,
