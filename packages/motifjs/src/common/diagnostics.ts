@@ -53,6 +53,7 @@ export const motifMessages = {
     MJX210: (method: string, count: number, who: string) => `"${method}()" scans a reactive list of ${count} items from ${who}: a change to the fields they read reruns all of them and each rereads the list, and both numbers grow with the data. Keep a Map keyed by id in the store or a computed index and read the item from it, or read the list with untracked(...). useReactiveMonitor({ scans: false }) switches this check off.`,
     MJX211: (id: number, kind: string, name: string) => `Operation ${id} (${kind}${name ? ' ' + name : ''}) was resumed after it ended; its writes are still recorded under it. End an operation after its last write, or use startOperation/endOperation for work that spans callbacks.`,
     MJX212: (action: string) => `Cannot ${action}: this is a read-only view made with asReadonly(). Change the data through the reactive object the view was made from.`,
+    MJX213: (index: number, more: number) => `Building the list row at index ${index} threw${more > 0 ? `, and ${more} more ${more === 1 ? 'row' : 'rows'} in the same update` : ''}. The other rows are shown; a row that threw is tried again on the next update of the list.`,
 
     MJX301: (outlet: string, ms: number) => `RouterView outlet '${outlet}' was not built within ${ms} ms, so the route chain cannot be mounted. Does the layout component render a <RouterView>?`,
     MJX302: (name: string) => `Named route '${name}' was not found.`,

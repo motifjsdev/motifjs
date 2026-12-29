@@ -4,7 +4,7 @@ import { makeFragment } from "../component/componentSlots";
 import { effect, untracked } from "../store/reactivity-core";
 import { effectOwner } from "../devtools/reactivity";
 import { getRaw } from "../store/common";
-import { motifError, reportWarning } from "../common/diagnostics";
+import { motifError, reportError, reportWarning } from "../common/diagnostics";
 import { isListAdopted, noteListAdopted } from "../component/componentBase";
 import { findAppendableComponent } from "../common/functions";
 import { sliceRemaining, sliceDefer } from "../component/slices";
@@ -15,6 +15,8 @@ import { IBaseBinding } from "./IBaseBinding";
 export interface ListBindingOptions {
     reuse?: boolean;
 }
+
+type RowFailure = { index: number; error: unknown };
 
 type SliceSlot = ComponentBase & { item: any; raw: object | null; occurrence: number; at: number };
 
@@ -112,10 +114,18 @@ export class ListBinding implements IBaseBinding {
         return findAppendableComponent(this.container) ?? null;
     }
 
-    private _make(item: any, idx: number, raw: object | null, occurrence: number, host: ComponentBase | null, budget: { left: number }): ComponentBase {
+    private _make(item: any, idx: number, raw: object | null, occurrence: number, host: ComponentBase | null, budget: { left: number }, failures: RowFailure[]): ComponentBase {
         if (host === null || budget.left > 0) {
             budget.left--;
-            return this._render(item, idx);
+            try {
+                return this._render(item, idx);
+            } catch (error) {
+                failures.push({ index: idx, error });
+                const failed = sliceSlot(this, item, raw, occurrence, idx);
+                try { (failed as any)._base.itemRef = item; } catch { }
+                (failed as any)._sliceFailed = true;
+                return failed;
+            }
         }
         const slot = sliceSlot(this, item, raw, occurrence, idx);
         try { (slot as any)._base.itemRef = item; } catch { }
@@ -217,6 +227,7 @@ export class ListBinding implements IBaseBinding {
             }
 
             const newComponents: ComponentBase[] = [];
+            const failures: RowFailure[] = [];
             const usedComponents = new Set<ComponentBase>();
             const seenKeys = new Map<any, number>();
 
@@ -265,7 +276,7 @@ export class ListBinding implements IBaseBinding {
                     if (existing && !existing.isDisposed && !(existing as any)._sliceFailed) {
                         component = existing;
                     } else {
-                        component = this._make(item, idx, raw, occurrence, host, budget);
+                        component = this._make(item, idx, raw, occurrence, host, budget, failures);
                         list[occurrence] = component;
                     }
                 }
@@ -281,7 +292,7 @@ export class ListBinding implements IBaseBinding {
                     if (reused) {
                         component = reused;
                     } else {
-                        component = this._make(item, idx, null, 0, host, budget);
+                        component = this._make(item, idx, null, 0, host, budget, failures);
                     }
                 }
                 const userKey = this._getComponentKey(component);
@@ -309,24 +320,33 @@ export class ListBinding implements IBaseBinding {
                 }
             });
 
-            untracked(() => this._syncContainer(newComponents));
+            untracked(() => this._syncContainer(newComponents, failures));
 
             this._rendered = newComponents;
             this.olditems = items === source ? source.slice() : items;
+            if (failures.length > 0) untracked(() => reportError('MJX213', failures[0].error, failures[0].index, failures.length - 1));
             return count;
         };
         /* @DEV-ONLY */ effectOwner(this.component, 'list');
         this._effectCleanup = effect(() => update());
     }
 
-    private _syncContainer(newComponents: ComponentBase[]) {
+    private _addRow(row: ComponentBase, index: number, failures: RowFailure[], at?: number) {
+        const controls = this.container.controls;
+        try {
+            if (at === undefined) controls.add(row); else controls.add(at, row);
+        } catch (error) {
+            (row as any)._sliceFailed = true;
+            failures.push({ index, error });
+        }
+    }
+
+    private _syncContainer(newComponents: ComponentBase[], failures: RowFailure[]) {
         const controls = this.container.controls;
         const items = controls.items;
 
         if (items.length === 0) {
-            for (const comp of newComponents) {
-                try { controls.add(comp); } catch { }
-            }
+            newComponents.forEach((comp, i) => this._addRow(comp, i, failures));
             return;
         }
 
@@ -352,7 +372,7 @@ export class ListBinding implements IBaseBinding {
 
             if (appendOnly) {
                 for (let i = items.length; i < newComponents.length; i++) {
-                    try { controls.add(newComponents[i]); } catch { }
+                    this._addRow(newComponents[i], i, failures);
                 }
                 return;
             }
@@ -379,9 +399,9 @@ export class ListBinding implements IBaseBinding {
                 if (sources[i] === -1) {
                     if (anchor) {
                         const at = items.indexOf(anchor);
-                        controls.add(at >= 0 ? at : items.length, comp);
+                        this._addRow(comp, i, failures, at >= 0 ? at : items.length);
                     } else {
-                        controls.add(comp);
+                        this._addRow(comp, i, failures);
                     }
                 } else if (!stable.has(i)) {
                     controls.move(comp, anchor);
