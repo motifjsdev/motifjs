@@ -89,7 +89,7 @@ export class UrlRoutingModule {
     }
 
     private _settleHandover(result: any): void {
-        if (this._closed || !result?.cancelled) return;
+        if (this._closed || !result?.cancelled || result.reason === 'superseded') return;
         void this.routingEngine.abandonHandover();
     }
 
@@ -226,6 +226,7 @@ export class UrlRoutingModule {
         }
         this._historyStamp = arrived;
         this._pendingTraversal = { direction, state: this._currentHistoryUserState(), from: shown };
+        const applied = this._appliedNavigation;
         let result: any;
         try {
             result = await this.navigate(this._getCurrentUri());
@@ -235,6 +236,7 @@ export class UrlRoutingModule {
         const cancelled = !!result && result.cancelled === true;
         try { this._stack?.traversalSettled(cancelled); } catch { }
         if (!cancelled) return;
+        if (!this._closed && this._appliedNavigation !== applied) return;
         const now = this._readHistoryStamp();
         this._historyStamp = now;
         if (!shown || !now || now.session !== shown.session) return;
@@ -245,6 +247,10 @@ export class UrlRoutingModule {
 
     private _currentUri: string = '___startup___';
     private _previousRoute: any = null;
+    private _startedNavigation = 0;
+    private _appliedNavigation = 0;
+    private _redirectingNavigation = 0;
+    private _finishedNavigation = 0;
 
     public get currentUri(): string {
         return this._currentUri;
@@ -253,10 +259,13 @@ export class UrlRoutingModule {
     public async navigate(uri: string, options?: NavigationOptions): Promise<any> {
         const traversal = this._pendingTraversal;
         this._pendingTraversal = null;
+        const order = this._redirectingNavigation || ++this._startedNavigation;
+        this._redirectingNavigation = 0;
         /* @DEV-ONLY */ const devNav = navigationStarted(uri);
         const requestedUri = uri;
         uri = canonicalUri(uri);
         const closed = () => ({ ok: false, uri, cancelled: true, reason: this._closed });
+        const superseded = () => ({ ok: false, uri, cancelled: true, reason: 'superseded' });
         const run = async () => {
             if (this._closed) return closed();
 
@@ -287,6 +296,7 @@ export class UrlRoutingModule {
                 }
             }
 
+            if (order < this._appliedNavigation) return superseded();
             if (!gate.proceed) {
                 return {
                     ok: false,
@@ -391,17 +401,20 @@ export class UrlRoutingModule {
                 }
             }
 
+            if (order < this._appliedNavigation) return superseded();
             let guardResult: string | false | true = true;
             if (!suppressBeforeEachThisCall) {
                 guardResult = await this.application._runBeforeEachGuards(toRoute, fromRoute);
             }
 
+            if (order < this._appliedNavigation) return superseded();
             if (guardResult === false) {
                 return { ok: false, cancelled: true, reason: 'guard' };
             }
 
             if (typeof guardResult === 'string') {
                 const addressShowsBlocked = this._addressShows(uri, redirectedFrom);
+                this._redirectingNavigation = order;
                 return await this.navigate(guardResult, addressShowsBlocked ? { ...navOptions, replace: true } : options);
             }
 
@@ -416,6 +429,7 @@ export class UrlRoutingModule {
             if (!target.ok && !redirectError) {
                 target = this._buildFallbackResult(uri, 'notFound', { path: uri });
             }
+            this._appliedNavigation = order;
             this._currentUri = uri;
             this._previousRoute = {
                 path: target.uri,
@@ -441,15 +455,19 @@ export class UrlRoutingModule {
                 await this.routingEngine.execute(target, stackNav, snapshotOf(target));
             } catch (error) {
                 reportError('MJX304', error);
+                if (order !== this._appliedNavigation) return superseded();
                 target = this._buildFallbackResult(uri, 'error', { path: uri, error });
                 try { await this.routingEngine.execute(target, stackNav, snapshotOf(target)); } catch (e2) { reportError('MJX305', e2); }
             }
             if (this._closed) return closed();
+            const overtaken = order !== this._appliedNavigation;
+            if (overtaken && (!wasInitialNavigation || this._finishedNavigation > order)) return superseded();
+            if (!overtaken) this._finishedNavigation = order;
             if (this._stack) this.application._routerState.touch();
-            if (navOptions.scroll) {
+            if (navOptions.scroll && !overtaken) {
                 this._scroll?.arrived(this._uriWithHash(appliedPath, uri), direction, false);
                 this._handleScrollBehavior(navOptions.scroll);
-            } else {
+            } else if (!overtaken) {
                 this._scroll?.arrived(this._uriWithHash(appliedPath, uri), direction);
             }
             this.application.fire?.('motifjs-router-navigated', {
@@ -464,7 +482,7 @@ export class UrlRoutingModule {
                 state: entryState
             });
 
-            return target;
+            return overtaken ? superseded() : target;
 
         };
         let result: any;

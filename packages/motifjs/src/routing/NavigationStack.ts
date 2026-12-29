@@ -223,6 +223,7 @@ export class NavigationStack {
             const stale = this.entries.get(point.index);
             if (stale) { this.entries.delete(point.index); this.disposeLater(stale); }
         }
+        this.uris.set(point.index, nav.uri);
     }
 
     public take(point: HistoryPoint | null): RetainedEntry | null {
@@ -232,6 +233,12 @@ export class NavigationStack {
         this.entries.delete(point.index);
         entry.pendingDetach = false;
         return entry;
+    }
+
+    public putBack(entry: RetainedEntry): void {
+        if (entry.top.isDisposed) return;
+        if (entry.point.session !== this.session) { this.disposeLater(entry); return; }
+        this.entries.set(entry.point.index, entry);
     }
 
     public retain(point: HistoryPoint, uri: string, chain: RouteItem[], instances: ComponentBase[], topIndex: number, outlet: any, deferHide: boolean): RetainedEntry {

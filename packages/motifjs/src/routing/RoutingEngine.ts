@@ -13,7 +13,7 @@ import { Application } from "../application";
 import { getInScope, keepOnDispose, pinServiceOwner, runInConstructionScope, unpinServiceOwner } from "../dependencyInjection/ServiceProvider";
 import type { ServiceProvider } from "../dependencyInjection/ServiceProvider";
 import { hasOwnTransition, markDirection, playLeave, unmarkDirection } from "./NavigationStack";
-import type { NavigationStack, RetainedEntry, StackNavigation } from "./NavigationStack";
+import type { HistoryPoint, NavigationStack, RetainedEntry, StackNavigation } from "./NavigationStack";
 import type { RouteSnapshot } from "./routerState";
 
 type StackLeave = { top: ComponentBase | null; retained: RetainedEntry | null; disposeAfter: ComponentBase[] };
@@ -389,13 +389,19 @@ export class RoutingEngine {
                 continue;
             }
             if (!container || container.isDisposed || !container.isBuilt || !this._outletIn(container, chain[index])) return;
+            const navVersion = this._navVersion;
             try {
-                await this.mountChain(instances, chain, container, this._navVersion, index);
+                await this.mountChain(instances, chain, container, navVersion, index);
             } catch (error) {
-                await this.routingModule._pageFailed(error);
+                await this._mountFailed(error, navVersion);
             }
             return;
         }
+    }
+
+    private async _mountFailed(error: unknown, navVersion: number): Promise<void> {
+        if (navVersion === this._navVersion) await this.routingModule._pageFailed(error);
+        else if (!this._closed) reportError('MJX304', error);
     }
 
     private _settled(inst: ComponentBase | undefined): inst is ComponentBase {
@@ -438,6 +444,14 @@ export class RoutingEngine {
     }
 
     private _uncommitted: WeakSet<ComponentBase> = new WeakSet();
+    private _waiting: { from: HistoryPoint | null; restored: RetainedEntry | null } | null = null;
+
+    private _returnTaken(stack: NavigationStack, entry: RetainedEntry): void {
+        for (let i = entry.topIndex; i < entry.chain.length; i++) {
+            if (this.controlCache.get(entry.chain[i]) === entry.instances[i]) this.controlCache.delete(entry.chain[i]);
+        }
+        stack.putBack(entry);
+    }
 
     private _noteCreated(run: NavigationRun, item: RouteItem, inst: any): void {
         if (!(inst instanceof ComponentBase) || this._keepsInstance(item)) return;
@@ -469,8 +483,11 @@ export class RoutingEngine {
     private async _execute(path: ResolveResult, nav: StackNavigation | undefined, run: NavigationRun) {
         const navVersion = ++this._navVersion;
         const stack = this.stack && nav && nav.to ? this.stack : null;
+        const waiting = this._waiting;
+        if (stack && waiting?.restored) this._returnTaken(stack, waiting.restored);
         if (stack) stack.begin(nav!);
         const restored = stack ? stack.take(nav!.to) : null;
+        this._waiting = stack ? { from: waiting ? waiting.from : nav!.from, restored } : null;
         const controlList: any[] = new Array(path.chain.length);
 
         const isSameRoute = !!(this._previousPath &&
@@ -593,6 +610,13 @@ export class RoutingEngine {
             await Promise.all(prepTasks);
         }
         if (this._abandoning) await this._abandoning;
+        if (navVersion !== this._navVersion) {
+            this._dropUncommitted(run);
+            if (restored && this._closed) void stack!.disposeEntry(restored);
+            return;
+        }
+        if (stack) nav = { ...nav!, from: this._waiting!.from };
+        this._waiting = null;
         const handover = this._handover;
         if (handover) {
             this._handover = null;
@@ -649,7 +673,7 @@ export class RoutingEngine {
                 if (controlList[i] && controlList[i] !== previousInstances[i]) { enteringTop = controlList[i]; break; }
             }
             if (!enteringTop) enteringTop = controlList.length ? controlList[controlList.length - 1] : null;
-            stack.record(nav!, enteringTop);
+            if (navVersion === this._navVersion) stack.record(nav!, enteringTop);
         }
 
 
@@ -1030,7 +1054,7 @@ export class RoutingEngine {
             try {
                 await this.mountChain(instances, chain, container, navVersion, start);
             } catch (error) {
-                await this.routingModule._pageFailed(error);
+                await this._mountFailed(error, navVersion);
             }
         };
 
