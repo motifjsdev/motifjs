@@ -372,6 +372,10 @@ export class UrlRoutingModule {
                 }
             }
 
+            if (!target.ok && !redirectError) {
+                target = this._buildFallbackResult(uri, 'notFound', { path: uri });
+            }
+
             const wasInitialNavigation = !this._previousRoute;
             const direction: NavigationDirection = wasInitialNavigation
                 ? 'initial'
@@ -455,9 +459,6 @@ export class UrlRoutingModule {
             });
 
             if (this._closed) return closed();
-            if (!target.ok && !redirectError) {
-                target = this._buildFallbackResult(uri, 'notFound', { path: uri });
-            }
             this._appliedNavigation = order;
             this._currentUri = uri;
             this._previousRoute = {
@@ -700,10 +701,14 @@ export class UrlRoutingModule {
             const catchAll = (this.routeCollection?.records || []).find(r => r.scanner.exist('/*'));
             if (catchAll) {
                 const mergedExtend: Record<string, any> = {};
+                const mergedMeta: Record<string, any> = {};
                 try {
                     for (const item of catchAll.chain) {
                         if (item && item.extend && typeof item.extend === 'object') {
                             Object.assign(mergedExtend, item.extend);
+                        }
+                        if (item && item.meta && typeof item.meta === 'object') {
+                            Object.assign(mergedMeta, item.meta);
                         }
                     }
                 } catch { /* ignore */ }
@@ -716,7 +721,7 @@ export class UrlRoutingModule {
                     chain: catchAll.chain,
                     params: {},
                     extend: mergedExtend || {},
-                    meta: (catchAll as any).meta || {}
+                    meta: mergedMeta
                 };
             }
 
