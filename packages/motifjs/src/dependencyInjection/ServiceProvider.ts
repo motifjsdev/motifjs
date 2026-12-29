@@ -324,11 +324,14 @@ export class ServiceProvider {
         if (this.scopedCache.has(desc.token)) return this.scopedCache.get(desc.token);
         if (this.pendingScoped.has(desc.token)) return await this.pendingScoped.get(desc.token)!;
         const promise = (async () => {
-            const inst = await this.instantiateAsyncIn(null, this, desc, path);
-            this.scopedCache.set(desc.token, inst);
-            /* @DEV-ONLY */ serviceCreated(this, desc, inst);
-            this.pendingScoped.delete(desc.token);
-            return inst;
+            try {
+                const inst = await this.instantiateAsyncIn(null, this, desc, path);
+                this.scopedCache.set(desc.token, inst);
+                /* @DEV-ONLY */ serviceCreated(this, desc, inst);
+                return inst;
+            } finally {
+                this.pendingScoped.delete(desc.token);
+            }
         })();
         this.pendingScoped.set(desc.token, promise);
         return await promise;
@@ -367,11 +370,14 @@ export class ServiceProvider {
                 if (this.singletonCache.has(desc.token)) return this.singletonCache.get(desc.token);
                 if (this.pendingSingleton.has(desc.token)) return await this.pendingSingleton.get(desc.token)!;
                 const promise = (async () => {
-                    const inst = await this.instantiateAsyncIn(null, null, desc, path);
-                    this.singletonCache.set(desc.token, inst);
-                    /* @DEV-ONLY */ serviceCreated(this.root, desc, inst);
-                    this.pendingSingleton.delete(desc.token);
-                    return inst;
+                    try {
+                        const inst = await this.instantiateAsyncIn(null, null, desc, path);
+                        this.singletonCache.set(desc.token, inst);
+                        /* @DEV-ONLY */ serviceCreated(this.root, desc, inst);
+                        return inst;
+                    } finally {
+                        this.pendingSingleton.delete(desc.token);
+                    }
                 })();
                 this.pendingSingleton.set(desc.token, promise);
                 return await promise;
