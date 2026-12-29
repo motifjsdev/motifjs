@@ -698,7 +698,7 @@ export class UrlRoutingModule {
 
         if (candidates.length === 0) {
             uri = this.spelled(uri);
-            const catchAll = (this.routeCollection?.records || []).find(r => r.scanner.exist('/*'));
+            const catchAll = (this.routeCollection?.records || []).find(r => r.fullPath === '/*' && this.validateChain(uri, r, {}));
             if (catchAll) {
                 const mergedExtend: Record<string, any> = {};
                 const mergedMeta: Record<string, any> = {};

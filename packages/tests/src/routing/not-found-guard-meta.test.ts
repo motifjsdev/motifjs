@@ -160,12 +160,12 @@ describe('guards on an address that matches no route', () => {
         expect(window.location.pathname).toBe('/');
     });
 
-    test('a parameter route that answers an unknown address gives the meta of its chain', async () => {
+    test('a /* route that answers an unknown address gives the meta of its chain', async () => {
         await start('/', {
             routes: [
                 { path: '/', control: page('home') },
                 { path: '/login', control: page('login') },
-                { path: '/', control: shell('private'), meta: { auth: true }, childs: [{ path: '/{slug}', control: page('entry'), meta: { kind: 'entry' } }] },
+                { path: '/', control: shell('private'), meta: { auth: true }, childs: [{ path: '/*', control: page('entry'), meta: { kind: 'entry' } }] },
             ]
         });
         await app.navigate('/a/b');
