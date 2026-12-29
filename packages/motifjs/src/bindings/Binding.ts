@@ -30,6 +30,13 @@ export function readModelValue(el: any): any {
     return el.value;
 }
 
+export function keepsTypedNumber(el: any, value: any): boolean {
+    if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return false;
+    const typed: string = el.value;
+    if (typed === '') return value == null && !!el.validity?.badInput && el.matches(':focus');
+    return typeof value === 'number' && Number(typed) === value && (typed !== String(value) || el.matches(':focus'));
+}
+
 export function isWritablePathKey(target: object, key: string): boolean {
     if (key === '__proto__') return false;
     if (key === 'constructor' || key === 'prototype') return Object.prototype.hasOwnProperty.call(target, key);
@@ -222,7 +229,7 @@ export class Binding implements IBaseBinding {
                 if (!el) break;
                 if (isCheckedInput(el)) {
                     el.checked = !!value;
-                } else {
+                } else if (!keepsTypedNumber(el, value)) {
                     el.value = value == null ? '' : value;
                 }
                 break;
@@ -235,6 +242,7 @@ export class Binding implements IBaseBinding {
                     (this._component as any).value = value;
                 } else if (this._component.element && this.propertyName in this._component.element) {
                     if (attrHolds.live !== 0 && keepOwnProperty(this._component, this.propertyName, value)) break;
+                    if (this.propertyName === 'value' && keepsTypedNumber(this._component.element, value)) break;
                     (this._component.element as any)[this.propertyName] = value;
                 } else if (this.propertyName in this._component) {
                     (this._component as any)[this.propertyName] = value;

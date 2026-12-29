@@ -2,7 +2,7 @@ import { IAttribute } from "../common/IAttribute";
 import { ComponentBase } from "./componentBase";
 import { effect } from "../store/reactivity-core";
 import { effectOwner } from "../devtools/reactivity";
-import { Binding } from "../bindings/Binding";
+import { Binding, keepsTypedNumber } from "../bindings/Binding";
 import { IBaseBinding } from "../bindings/IBaseBinding";
 import { isComponentLike } from "./componentBase";
 import { reportError } from "../common/diagnostics";
@@ -463,7 +463,7 @@ export class controlAttribute<ElementType extends ElementTypes> implements IAttr
             try {
                 const input = (this._parent.element as any) as HTMLInputElement;
                 const next = String(raw);
-                if (input.value !== next) { input.value = next; }
+                if (input.value !== next && !keepsTypedNumber(input, raw)) { input.value = next; }
             } catch { }
         } else if (key === 'textContent' || key === 'innerText' || key === 'innerHTML') {
             if (isComponentLike(raw)) { this._parent.setText(raw as any); return; }
