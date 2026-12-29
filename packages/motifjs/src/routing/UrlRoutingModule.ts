@@ -75,7 +75,7 @@ export class UrlRoutingModule {
         this._suppressMiddlewaresOnce = true;
         const first = uri === undefined
             ? this.navigate(current)
-            : this.navigate(uri, canonicalUri(uri) === canonicalUri(current) ? { replace: true } : { replace: true, state: null });
+            : this.navigate(uri, this.spelled(uri) === this.spelled(current) ? { replace: true } : { replace: true, state: null });
         if (handover) first.then(result => this._settleHandover(result), () => this._settleHandover({ cancelled: true }));
         if (this._routerOptions.mode === 'shell') return first;
         this._windowNavListener = () => {
@@ -281,7 +281,7 @@ export class UrlRoutingModule {
         this._guardRedirects = [];
         /* @DEV-ONLY */ const devNav = navigationStarted(uri);
         const requestedUri = uri;
-        uri = canonicalUri(uri);
+        uri = this.spelled(uri);
         const closed = () => ({ ok: false, uri, cancelled: true, reason: this._closed });
         const superseded = () => ({ ok: false, uri, cancelled: true, reason: 'superseded' });
         const run = async () => {
@@ -300,6 +300,7 @@ export class UrlRoutingModule {
 
             if (uri === this._currentUri && !force) {
                 if (guardRedirects.length && navOptions.replace) this._applyUrl(uri, navOptions);
+                else if (this._addressMisspells(uri)) this._applyUrl(uri, { replace: true, state: traversal ? traversal.state : this._currentHistoryUserState() });
                 return { ok: true, skipped: true, uri };
             }
 
@@ -324,9 +325,10 @@ export class UrlRoutingModule {
                     reason: 'middleware'
                 };
             }
-            uri = canonicalUri(gate.uri);
+            uri = this.spelled(gate.uri);
 
             let target = this.resolve(uri);
+            uri = target.uri;
 
             let redirectedFrom: string | undefined;
             let redirectError: Error | undefined;
@@ -346,7 +348,7 @@ export class UrlRoutingModule {
                         break;
                     }
                     if (!next) break;
-                    next = canonicalUri(next);
+                    next = this.spelled(next);
                     if (visited.length > UrlRoutingModule.MAX_REDIRECTS || visited.some(v => pathOf(v) === pathOf(next))) {
                         redirectChain = [...visited, next].join(' → ');
                         redirectError = motifError('MJX303', redirectChain);
@@ -355,6 +357,7 @@ export class UrlRoutingModule {
                     visited.push(next);
                     uri = next;
                     target = this.resolve(uri);
+                    uri = target.uri;
                 }
                 if (redirectError) {
                     if (!redirectThrew) reportWarning('MJX303', [redirectChain]);
@@ -471,7 +474,8 @@ export class UrlRoutingModule {
             const leavingStamp = traversal ? traversal.from : this._historyStamp;
             try {
                 const replaceSource = !!redirectedFrom && this._addressShows(redirectedFrom);
-                this._applyUrl(appliedPath, replaceSource ? { ...navOptions, replace: true } : navOptions);
+                if (this._addressMisspells(appliedPath)) this._applyUrl(appliedPath, { ...navOptions, replace: true, state: entryState });
+                else this._applyUrl(appliedPath, replaceSource ? { ...navOptions, replace: true } : navOptions);
             } catch { }
             const stackNav: StackNavigation | undefined = this._stack
                 ? { direction, from: leavingStamp, to: this._historyStamp, uri: appliedPath }
@@ -687,11 +691,12 @@ export class UrlRoutingModule {
         for (const rec of this.routeCollection?.records! || []) {
             if (!rec.scanner.exist(uri, pageSearch)) continue;
             const params = { ...rec.scanner.parameters };
-            if (!this.validateChain(uri, rec, params)) continue;
+            if (!this.validateChain(rec.scanner.spell(uri) ?? uri, rec, params)) continue;
             candidates.push({ rec, params });
         }
 
         if (candidates.length === 0) {
+            uri = this.spelled(uri);
             const catchAll = (this.routeCollection?.records || []).find(r => r.scanner.exist('/*'));
             if (catchAll) {
                 const mergedExtend: Record<string, any> = {};
@@ -753,6 +758,7 @@ export class UrlRoutingModule {
 
         const rec = best.rec;
         const params = best.params;
+        uri = rec.scanner.spell(uri) ?? uri;
         const mergedExtend: Record<string, any> = {};
         try {
             for (const item of rec.chain) {
@@ -948,7 +954,37 @@ export class UrlRoutingModule {
 
     private _addressShows(...uris: Array<string | undefined>): boolean {
         const current = this._getCurrentUri().split('#')[0];
-        return uris.some(u => !!u && u.split('#')[0] === current);
+        return uris.some(u => !!u && (u.split('#')[0] === current || this._spells(current, u.split('#')[0])));
+    }
+
+    public spelled(uri: string): string {
+        uri = canonicalUri(uri);
+        if (typeof uri !== 'string' || !uri.startsWith('/')) return uri;
+        const records = this.routeCollection?.records || [];
+        for (const rec of records) {
+            const spelled = rec.scanner.spell(uri);
+            if (spelled !== null) return spelled;
+        }
+        const path = pathOf(uri);
+        for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+            for (const rec of records) {
+                const spelled = rec.leaf.childs?.length ? rec.scanner.spell(path.slice(0, end)) : null;
+                if (spelled !== null) return spelled + uri.slice(end);
+            }
+        }
+        return uri;
+    }
+
+    private _spells(address: string, uri: string): boolean {
+        address = canonicalUri(address);
+        if (address === uri) return true;
+        if (address.toLowerCase() !== uri.toLowerCase()) return false;
+        return this.spelled(address) === uri || (this.routeCollection?.records || []).some(rec => rec.scanner.spell(address) === uri);
+    }
+
+    private _addressMisspells(uri: string): boolean {
+        const address = canonicalUri(this._getCurrentUri());
+        return address !== uri && this._spells(address, uri);
     }
 
     private _uriWithHash(appliedPath: string, requestedUri: string): string {

@@ -124,6 +124,7 @@ export class Application {
     public readonly _routerState = new RouterState();
     public readonly router: Router = createRouter(this._routerState, () => this.urlRoutingModule);
     public _addressOf(uri: string): string { return this.urlRoutingModule?.addressOf(uri) ?? uri; }
+    public _spelled(uri: string): string { return this.urlRoutingModule?.spelled(uri) ?? uri; }
     private events: Map<any, Set<any>> = new Map();
 
     public static CreateBuilder(): ApplicationBuilder {

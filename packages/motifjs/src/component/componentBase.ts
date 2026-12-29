@@ -5,7 +5,7 @@ import { Disposable } from "../disposable/Disposable";
 import { IClass } from "../common/IAttribute";
 import { IDisposable } from "../disposable/IDisposable";
 import type { Application } from "../application";
-import { isDomNode, isExactMatch, startsWithPath } from "../common/functions";
+import { canonicalUri, isDomNode, isExactMatch, startsWithPath } from "../common/functions";
 import { reactive } from "../store";
 import { safeCallSilent, safeCallSilentAsync, safeCall, safeCallAsync } from "../common/ErrorHandler";
 import { mainApplication, isApplicationDisposing } from "./componentSlots";
@@ -823,7 +823,9 @@ const ComponentHelper = {
                         if (!router) return;
 
                         const requestPath = router.uri.startsWith('/') ? router.uri : '/' + router.uri;
-                        const targetPath = path ?? '';
+                        let targetPath = path ?? '';
+                        const targetStart = canonicalUri(targetPath).split(/[?#]/)[0];
+                        if (!requestPath.startsWith(targetStart) && requestPath.toLowerCase().startsWith(targetStart.toLowerCase())) targetPath = contextApplication(this)!._spelled(targetPath);
 
                         const exact = isExactMatch(requestPath, targetPath);
 

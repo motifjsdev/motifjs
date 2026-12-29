@@ -141,6 +141,21 @@ export class Scanner {
     }
     currentColumn = 0;
     tokens: IToken[] = [];
+    private _groups: Array<string | null> | null = null;
+    private _speller: { regex: RegExp; groups: Array<string | null> } | null = null;
+
+    public spell(uri: string): string | null {
+        if (!this._speller) {
+            const groups: Array<string | null> = this._groups = [];
+            try { this._speller = { regex: this.parse(), groups }; } catch { return null; } finally { this._groups = null; }
+        }
+        const [, path, slashes, rest] = /^([^?#]*?)(\/*)([?#][^]*)?$/.exec(uri)!;
+        const found = this._speller.regex.exec(path || '/');
+        if (!found) return null;
+        const spelled = this._speller.groups.map((text, i) => found[i + 1] === undefined ? '' : text ?? found[i + 1]).join('');
+        return spelled + (path ? slashes : slashes.slice(1)) + (rest ?? '');
+    }
+
     addToken(token: IToken) {
         this.tokens.push(token);
     }
@@ -247,6 +262,11 @@ export class Scanner {
 
         const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const charClass = "[^/]";
+        const literal = (s: string) => {
+            if (!this._groups) return escapeRegex(s);
+            this._groups.push(s);
+            return `(${escapeRegex(s)})`;
+        };
 
         for (const t of this.tokens) {
             if (t.type === 'parameter' && t.isOptinal && t.hasLeadingSlash && typeof t.leadingSlashTokenIndex === 'number') {
@@ -280,6 +300,7 @@ export class Scanner {
         };
         const buildCapture = (idx: number, isOptional: boolean) => {
             const t = this.tokens[idx];
+            this._groups?.push(null);
             if (t.pattern !== undefined || t.isRest) return buildPatternCapture(t);
             const delim = getNextDelimChar(idx);
             const innerClass = delim ? `[^${escapeClassChar(escapeRegex(delim))}]` : charClass;
@@ -291,7 +312,7 @@ export class Scanner {
         for (let i = 0; i < this.tokens.length;) {
             const tok = this.tokens[i];
             if (tok.type === 'static' && tok.input === '/') {
-                if (!tok.consumed) pattern += '/';
+                if (!tok.consumed) pattern += literal('/');
                 i++;
                 continue;
             }
@@ -309,7 +330,7 @@ export class Scanner {
                 if (visited[k]) { k++; continue; }
                 const t = this.tokens[k];
                 if (t.type === 'static') {
-                    if (!t.consumed) pattern += escapeRegex(canonicalStatic(t.input));
+                    if (!t.consumed) pattern += literal(canonicalStatic(t.input));
                     visited[k] = true;
                     k++;
                     continue;
@@ -329,7 +350,7 @@ export class Scanner {
                     }
 
                     let groupInner = '';
-                    if (t.hasLeadingSlash) groupInner += '/';
+                    if (t.hasLeadingSlash) groupInner += literal('/');
                     groupInner += buildCapture(firstIdx, !hasDependent);
                     visited[firstIdx] = true;
                     let j = firstIdx + 1;
@@ -338,7 +359,7 @@ export class Scanner {
                         if (sj.type === 'static' && this.tokens[j + 1] && this.tokens[j + 1].type === 'parameter') {
                             const prm = this.tokens[j + 1] as IToken;
                             if (prm.isOptinal && prm.hasLeadingStatic && typeof prm.leadingStaticTokenIndex === 'number' && prm.leadingStaticTokenIndex === j) {
-                                const lit = escapeRegex(canonicalStatic(sj.input));
+                                const lit = literal(canonicalStatic(sj.input));
                                 const cap = buildCapture(j + 1, true);
                                 groupInner += `(?:${lit}${cap})?`;
                                 visited[j] = true;
@@ -353,19 +374,19 @@ export class Scanner {
                     k = j;
                     continue;
                 } else {
-                    const cap = buildCapture(k, t.isOptinal);
+                    const cap = () => buildCapture(k, t.isOptinal);
                     if (t.isOptinal) {
                         if (t.hasLeadingSlash) {
-                            pattern += `(?:/${cap})?`;
+                            pattern += `(?:${literal('/')}${cap()})?`;
                         } else if (t.hasLeadingStatic && typeof t.leadingStaticTokenIndex === 'number') {
                             const prev = this.tokens[t.leadingStaticTokenIndex];
-                            const lit = prev && prev.type === 'static' ? escapeRegex(canonicalStatic(prev.input)) : '';
-                            pattern += `(?:${lit}${cap})?`;
+                            const lit = prev && prev.type === 'static' ? literal(canonicalStatic(prev.input)) : '';
+                            pattern += `(?:${lit}${cap()})?`;
                         } else {
-                            pattern += `(?:${cap})?`;
+                            pattern += `(?:${cap()})?`;
                         }
                     } else {
-                        pattern += cap;
+                        pattern += cap();
                     }
                     visited[k] = true;
                     k++;
