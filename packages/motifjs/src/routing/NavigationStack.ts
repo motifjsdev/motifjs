@@ -340,6 +340,19 @@ export class NavigationStack {
         this.save();
     }
 
+    public stay(point: HistoryPoint, uri: string, pushed: boolean): void {
+        if (point.session !== this.session) return;
+        const stale = this.entries.get(point.index);
+        if (stale) { this.entries.delete(point.index); this.disposeLater(stale); }
+        if (pushed) {
+            this.truncate(point.index);
+            for (const index of Array.from(this.uris.keys())) if (index > point.index) this.uris.delete(index);
+        }
+        this.uris.set(point.index, uri);
+        this.current = point;
+        this.save();
+    }
+
     public describe(): StackEntryInfo[] {
         const current = this.current?.index;
         return Array.from(this.uris.entries())

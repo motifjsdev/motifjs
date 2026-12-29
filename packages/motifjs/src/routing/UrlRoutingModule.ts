@@ -85,6 +85,7 @@ export class UrlRoutingModule {
             this._routerOptions.mode === 'hash' || this._routerOptions.mode === 'file' ? 'hashchange' : 'popstate',
             this._windowNavListener
         );
+        if (this._routerOptions.mode === 'hash' || this._routerOptions.mode === 'file') window.addEventListener('popstate', this._sameHashListener);
         return first;
     }
 
@@ -204,6 +205,16 @@ export class UrlRoutingModule {
 
     private _pendingTraversal: TraversalInfo | null = null;
 
+    private _sameHashListener = () => {
+        const shown = this._historyStamp;
+        const arrived = this._readHistoryStamp();
+        if (this._closed || !shown || !arrived || arrived.session !== shown.session || arrived.index === shown.index) return;
+        if (canonicalUri(this._getCurrentUri()) !== this._currentUri) return;
+        this._historyStamp = arrived;
+        try { this._stack?.traversalSettled(true); } catch { }
+        this._stack?.stay(arrived, this._currentUri, false);
+    };
+
     private async _onHistoryTraversal(): Promise<void> {
         if (this._ownHashWrites > 0) {
             this._ownHashWrites--;
@@ -234,7 +245,11 @@ export class UrlRoutingModule {
             this._pendingTraversal = null;
         }
         const cancelled = !!result && result.cancelled === true;
-        try { this._stack?.traversalSettled(cancelled); } catch { }
+        const stayed = !!result && result.skipped === true;
+        try { this._stack?.traversalSettled(cancelled || stayed); } catch { }
+        if (stayed && !this._closed && this._appliedNavigation === applied && this._historyStamp && this._addressShows(this._currentUri)) {
+            this._stack?.stay(this._historyStamp, this._currentUri, direction === 'push');
+        }
         if (!cancelled) return;
         if (!this._closed && this._appliedNavigation !== applied) return;
         const now = this._readHistoryStamp();
@@ -284,6 +299,7 @@ export class UrlRoutingModule {
             const force = navOptions.force || false;
 
             if (uri === this._currentUri && !force) {
+                if (guardRedirects.length && navOptions.replace) this._applyUrl(uri, navOptions);
                 return { ok: true, skipped: true, uri };
             }
 
@@ -347,6 +363,7 @@ export class UrlRoutingModule {
                 } else if (uri !== requested) {
                     redirectedFrom = requested;
                     if (uri === this._currentUri && !force) {
+                        if ((guardRedirects.length && navOptions.replace) || this._addressShows(requested)) this._applyUrl(uri, { ...navOptions, replace: true });
                         return { ok: true, skipped: true, uri };
                     }
                 }
@@ -989,6 +1006,7 @@ export class UrlRoutingModule {
         this._historyStamp = null;
         const handover: RouterHandover = { ...this.routingEngine.retire(), scroll };
         this._removeLinkInterceptor();
+        try { window.removeEventListener('popstate', this._sameHashListener); } catch { }
         if (this._windowNavListener) {
             const evt = this._routerOptions.mode === 'hash' || this._routerOptions.mode === 'file' ? 'hashchange' : 'popstate';
             try { window.removeEventListener(evt, this._windowNavListener); } catch { }
@@ -1007,6 +1025,7 @@ export class UrlRoutingModule {
             // keepAlive önbelleğindeki örnekleri bırak
             try { done = this.routingEngine.dispose(); } catch { }
             this._removeLinkInterceptor();
+            try { window.removeEventListener('popstate', this._sameHashListener); } catch { }
             if (this._windowNavListener) {
                 const evt = this._routerOptions.mode === 'hash' || this._routerOptions.mode === 'file' ? 'hashchange' : 'popstate';
                 try { window.removeEventListener(evt, this._windowNavListener); } catch { }
