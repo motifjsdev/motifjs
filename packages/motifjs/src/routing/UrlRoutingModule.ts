@@ -250,6 +250,7 @@ export class UrlRoutingModule {
     private _startedNavigation = 0;
     private _appliedNavigation = 0;
     private _redirectingNavigation = 0;
+    private _guardRedirects: string[] = [];
     private _finishedNavigation = 0;
 
     public get currentUri(): string {
@@ -261,6 +262,8 @@ export class UrlRoutingModule {
         this._pendingTraversal = null;
         const order = this._redirectingNavigation || ++this._startedNavigation;
         this._redirectingNavigation = 0;
+        const guardRedirects = this._guardRedirects;
+        this._guardRedirects = [];
         /* @DEV-ONLY */ const devNav = navigationStarted(uri);
         const requestedUri = uri;
         uri = canonicalUri(uri);
@@ -413,8 +416,14 @@ export class UrlRoutingModule {
             }
 
             if (typeof guardResult === 'string') {
+                const passed = [...guardRedirects, uri];
+                if (passed.length > UrlRoutingModule.MAX_REDIRECTS) {
+                    errorHandler.report(motifError('MJX303', [...passed, canonicalUri(guardResult)].join(' → ')));
+                    return { ok: false, cancelled: true, reason: 'guard' };
+                }
                 const addressShowsBlocked = this._addressShows(uri, redirectedFrom);
                 this._redirectingNavigation = order;
+                this._guardRedirects = passed;
                 return await this.navigate(guardResult, addressShowsBlocked ? { ...navOptions, replace: true } : options);
             }
 
