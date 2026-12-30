@@ -1,5 +1,5 @@
 import { ReactiveEngine } from "../ReactiveEngine";
-import { ITERATE_KEY, arrayMutation, hasOwn, isIntrinsicSymbol, isNumericKey, pauseTracking, resetTracking } from "../common";
+import { ITERATE_KEY, arrayMutation, hasOwn, isIntrinsicSymbol, isNumericKey, isObject, pauseTracking, resetTracking } from "../common";
 import { track, trigger, triggerRange } from "../reactivity-core";
 import { watching, wrote } from "../../devtools/changes";
 import { motifError } from "../../common/diagnostics";
@@ -19,6 +19,22 @@ export function createHas(engine: ReactiveEngine) {
         track(target, p);
         return found;
     }
+}
+
+export function createReadonlyTraps(engine: ReactiveEngine): ProxyHandler<any> {
+    const refuse = (action: string) => { throw motifError('MJX212', action); };
+    return {
+        set: (_target, p) => refuse(`write "${String(p)}"`),
+        deleteProperty: (_target, p) => refuse(`delete "${String(p)}"`),
+        defineProperty: (_target, p) => refuse(`define "${String(p)}"`),
+        setPrototypeOf: () => refuse('change the prototype'),
+        preventExtensions: () => refuse('freeze or seal'),
+        getOwnPropertyDescriptor(target, p) {
+            const descriptor = Reflect.getOwnPropertyDescriptor(target, p);
+            if (descriptor !== undefined && isObject(descriptor.value) && (descriptor.configurable || descriptor.writable)) descriptor.value = engine.reactive(descriptor.value);
+            return descriptor;
+        },
+    };
 }
 
 export function createDelete(engine: ReactiveEngine) {

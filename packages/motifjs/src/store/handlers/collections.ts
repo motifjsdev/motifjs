@@ -9,6 +9,8 @@ type AnyCollection = Map<any, any> | Set<any>;
 
 const KEYS_KEY = Symbol('');
 
+const NATIVE_COLLECTIONS = [Map, Set, WeakMap, WeakSet].map(type => type.prototype as any);
+
 function changed(target: object, key: unknown, keysChanged: boolean) {
     trigger(target, key as any);
     trigger(target, ITERATE_KEY);
@@ -33,9 +35,10 @@ function wrapIterator(source: Iterator<any>, convert: (item: any) => any): Itera
 
 function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Function> {
     const wrap = (value: unknown) => isObject(value) ? engine.reactive(value) : value;
+    const wrapKey = (key: unknown) => engine.isReadonly ? wrap(key) : key;
     const wrapEntry = (target: AnyCollection) =>
         target instanceof Map
-            ? ([key, value]: [unknown, unknown]) => [key, wrap(value)]
+            ? ([key, value]: [unknown, unknown]) => [wrapKey(key), wrap(value)]
             : ([value]: [unknown, unknown]) => { const item = wrap(value); return [item, item]; };
 
     return {
@@ -104,14 +107,14 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             const isMap = target instanceof Map;
             target.forEach((value: any, key: any) => {
                 const item = wrap(value);
-                callback.call(thisArg, item, isMap ? key : item, owner);
+                callback.call(thisArg, item, isMap ? wrapKey(key) : item, owner);
             });
         },
         keys(this: AnyCollection) {
             const target = getRaw(this);
             if (target instanceof Map) {
                 track(target, KEYS_KEY);
-                return target.keys();
+                return engine.isReadonly ? wrapIterator(target.keys(), wrap) : target.keys();
             }
             track(target, ITERATE_KEY);
             return wrapIterator(target.keys(), wrap);
@@ -150,7 +153,8 @@ export function createCollectionHandler(engine: ReactiveEngine): ProxyHandler<An
                 return methods[key as any];
             }
             const value = Reflect.get(target, key, target);
-            return typeof value === 'function' ? value.bind(target) : value;
+            if (typeof value !== 'function') return value;
+            return value.bind(engine.isReadonly && !NATIVE_COLLECTIONS.some(native => native[key] === value) ? receiver : target);
         },
     };
 }

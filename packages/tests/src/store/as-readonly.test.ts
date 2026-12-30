@@ -71,6 +71,63 @@ describe('asReadonly', () => {
         expect('extra' in raw).toBe(false);
     });
 
+    test('object-level operations are refused on objects, arrays, Map and Set', () => {
+        const raw = { user: { name: 'a' }, list: [1], byId: new Map([[1, 'x']]), set: new Set([1]) };
+        const view: any = asReadonly(reactive(raw));
+        for (const [target, source] of [[view, raw], [view.user, raw.user], [view.list, raw.list], [view.byId, raw.byId], [view.set, raw.set]]) {
+            const prototype = Object.getPrototypeOf(source);
+            rejects(() => Object.defineProperty(target, 'extra', { value: 1, configurable: true }), 'define "extra"');
+            rejects(() => Object.setPrototypeOf(target, null), 'change the prototype');
+            rejects(() => Object.freeze(target), 'freeze or seal');
+            rejects(() => Object.preventExtensions(target), 'freeze or seal');
+            rejects(() => { target.extra = 1; }, 'write "extra"');
+            rejects(() => { delete target.extra; }, 'delete "extra"');
+            expect('extra' in source).toBe(false);
+            expect(Object.isExtensible(source)).toBe(true);
+            expect(Object.getPrototypeOf(source)).toBe(prototype);
+        }
+    });
+
+    test('a property descriptor of a view hands out read-only values', () => {
+        const raw = { user: { name: 'a' }, list: [{ id: 1 }], total: 1 };
+        const view = asReadonly(reactive(raw));
+        expect(Object.getOwnPropertyDescriptor(view, 'user')!.value).toBe(view.user);
+        expect(isReadonly(Object.getOwnPropertyDescriptor(view.list, 0)!.value)).toBe(true);
+        expect(Object.getOwnPropertyDescriptor(view, 'total')).toStrictEqual({ value: 1, writable: true, enumerable: true, configurable: true });
+        expect(Object.getOwnPropertyDescriptor(view, 'missing')).toBeUndefined();
+        expect(Object.keys(view)).toStrictEqual(['user', 'list', 'total']);
+        expect({ ...view }.user).toBe(view.user);
+        expect(JSON.stringify(view)).toBe(JSON.stringify(raw));
+    });
+
+    test('the object keys of a Map are read-only and still find their values', () => {
+        const key = { id: 1 };
+        const state = reactive({ marks: new Map([[key, 'x']]) });
+        const view = asReadonly(state);
+        const [fromKeys] = [...view.marks.keys()];
+        const [[fromEntries]] = [...view.marks];
+        let fromForEach: any;
+        view.marks.forEach((_value, k) => { fromForEach = k; });
+        expect([fromKeys, fromEntries, fromForEach].map(k => isReadonly(k))).toStrictEqual([true, true, true]);
+        expect(view.marks.get(fromKeys as any)).toBe('x');
+        expect(view.marks.has(fromEntries as any)).toBe(true);
+        expect([...state.marks.keys()][0]).toBe(key);
+    });
+
+    test('a method that a Map subclass adds cannot change the data through a view', () => {
+        class Shelf extends Map<number, string> {
+            put(id: number, title: string) { this.set(id, title); return this; }
+            titles() { return [...this.values()].join(); }
+        }
+        const state = reactive({ shelf: new Shelf([[1, 'a']]) });
+        const view: any = asReadonly(state);
+        rejects(() => view.shelf.put(2, 'b'), 'set()');
+        expect(view.shelf.titles()).toBe('a');
+        (state.shelf as any).put(2, 'b');
+        expect(view.shelf.titles()).toBe('a,b');
+        expect(view.shelf.size).toBe(2);
+    });
+
     test('array reading methods work on a view and are followed', async () => {
         const state = reactive({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] });
         const view = asReadonly(state);

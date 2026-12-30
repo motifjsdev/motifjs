@@ -3,9 +3,11 @@ import { ReactiveEngine, isReadonlyView, readonlyViewMap } from "./ReactiveEngin
 import { DeepReadonly, UnwrapValueRefs, getRaw, isObject } from "./common";
 import { Signal, Computed, LazyComputed, KeySelection, selectionOf } from "./Signal";
 import { registerStore } from "../devtools/devbus";
+import { createReadonlyTraps } from "./handlers/orhers";
 export const engine = new ReactiveEngine();
 const readonlyEngine = new ReactiveEngine();
 readonlyEngine.isReadonly = true;
+for (const handler of [readonlyEngine.arrayHandler, readonlyEngine.deepHandler, readonlyEngine.collectionHandler]) Object.assign(handler, createReadonlyTraps(readonlyEngine));
 readonlyEngine.ReactiveMap = readonlyViewMap;
 
 
