@@ -120,4 +120,81 @@ describe('deepClone', () => {
         expect(c.el).not.toBe(el);
         expect(c.el.textContent).toBe('x');
     });
+
+    test('typed arrays, DataView and ArrayBuffer are copied with their bytes', () => {
+        const bytes = new Uint8Array([1, 2, 3, 4]);
+        const src = { bytes, part: bytes.subarray(1, 3), view: new DataView(bytes.buffer, 2, 2), buffer: bytes.buffer, floats: new Float32Array([1.5]) };
+        const c = deepClone(src);
+        expect(c.bytes).toBeInstanceOf(Uint8Array);
+        expect([...c.bytes]).toStrictEqual([1, 2, 3, 4]);
+        expect([...c.part]).toStrictEqual([2, 3]);
+        expect(c.view.getInt8(0)).toBe(3);
+        expect([...c.floats]).toStrictEqual([1.5]);
+        expect(c.bytes.buffer).toBe(c.buffer);
+        c.bytes[1] = 9;
+        expect(c.part[0]).toBe(9);
+        expect([...bytes]).toStrictEqual([1, 2, 3, 4]);
+    });
+
+    test('platform objects whose data cannot be copied are passed by reference', () => {
+        const file = Object.assign(new File(['abc'], 'a.txt'), { preview: 'p' });
+        const src = { blob: new Blob(['abc']), file, params: new URLSearchParams('a=1'), done: Promise.resolve(1), fail: new DOMException('m', 'AbortError') };
+        const c = deepClone(reactive({ src })).src;
+        expect(c).not.toBe(src);
+        expect(c.blob).toBe(src.blob);
+        expect(c.blob.size).toBe(3);
+        expect(c.file.name).toBe('a.txt');
+        expect(c.file.preview).toBe('p');
+        expect(c.params.get('a')).toBe('1');
+        expect(c.done).toBe(src.done);
+        expect(c.fail.name).toBe('AbortError');
+    });
+
+    test('a class with its own toStringTag is still copied', () => {
+        class Money {
+            amount = 5;
+            get [Symbol.toStringTag]() { return 'Money'; }
+        }
+        const src = new Money();
+        const c = deepClone(src);
+        expect(c).not.toBe(src);
+        expect(c).toBeInstanceOf(Money);
+        expect(c.amount).toBe(5);
+    });
+
+    test('an error keeps its class, message, stack, cause and fields', () => {
+        class SaveError extends TypeError {
+            details = { id: 1 };
+        }
+        const src: any = new SaveError('failed');
+        src.cause = src;
+        const c = deepClone({ error: src }).error;
+        expect(c).not.toBe(src);
+        expect(c).toBeInstanceOf(SaveError);
+        expect(c.message).toBe('failed');
+        expect(c.stack).toBe(src.stack);
+        expect(c.cause).toBe(c);
+        expect(c.details).toStrictEqual({ id: 1 });
+        expect(c.details).not.toBe(src.details);
+        expect(Object.keys(c)).toStrictEqual(Object.keys(src));
+        expect(Object.prototype.toString.call(c)).toBe('[object Error]');
+    });
+
+    test('a __proto__ field from JSON stays an ordinary field', () => {
+        const src = JSON.parse('{"__proto__":{"admin":true},"a":1}');
+        const c = deepClone(src);
+        expect(c.admin).toBeUndefined();
+        expect(Object.getPrototypeOf(c)).toBe(Object.prototype);
+        expect(Object.keys(c)).toStrictEqual(['__proto__', 'a']);
+        expect(JSON.stringify(c)).toBe(JSON.stringify(src));
+    });
+
+    test('a field that hides a getter of its class is copied as a field', () => {
+        class Base { get kind() { return 'base'; } }
+        const src: any = new Base();
+        Object.defineProperty(src, 'kind', { value: 'own', writable: true, enumerable: true, configurable: true });
+        const c = deepClone(src);
+        expect(c.kind).toBe('own');
+        expect(c).toBeInstanceOf(Base);
+    });
 });

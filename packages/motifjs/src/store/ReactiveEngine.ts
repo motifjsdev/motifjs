@@ -19,6 +19,26 @@ export function isReadonlyView(value: unknown): boolean {
 }
 
 
+function isPlatformObject(source: any): boolean {
+    for (let proto = Object.getPrototypeOf(source); proto !== null; proto = Object.getPrototypeOf(proto)) {
+        const tag = Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag);
+        if (tag !== undefined && tag.writable === false) return true;
+    }
+    return false;
+}
+
+function cloneError(source: any, seen: WeakMap<object, any>): any {
+    const copy = Object.setPrototypeOf(new Error(), Object.getPrototypeOf(source));
+    seen.set(source, copy);
+    for (const key of Object.getOwnPropertyNames(source)) {
+        if (key === 'stack') continue;
+        const enumerable = Object.prototype.propertyIsEnumerable.call(source, key);
+        Object.defineProperty(copy, key, { value: cloneDeep(source[key], seen), writable: true, enumerable, configurable: true });
+    }
+    Object.defineProperty(copy, 'stack', { value: source.stack, writable: true, enumerable: false, configurable: true });
+    return copy;
+}
+
 function cloneDeep(item: any, seen: WeakMap<object, any>): any {
     if (item === null || typeof item !== 'object') return item;
     const source: any = getRaw(item);
@@ -59,9 +79,28 @@ function cloneDeep(item: any, seen: WeakMap<object, any>): any {
         for (let i = 0; i < source.length; i++) copy[i] = cloneDeep(source[i], seen);
         return copy;
     }
+    if (Symbol.toStringTag in source) {
+        if (Object.prototype.toString.call(source) === '[object ArrayBuffer]') {
+            const copy = source.slice(0);
+            seen.set(source, copy);
+            return copy;
+        }
+        if (ArrayBuffer.isView(source)) {
+            const view: any = source;
+            const copy = new view.constructor(cloneDeep(view.buffer, seen), view.byteOffset, view.length ?? view.byteLength);
+            seen.set(source, copy);
+            return copy;
+        }
+        if (isPlatformObject(source)) return source;
+    }
+    if (source instanceof Error) return cloneError(source, seen);
     const copy = Object.create(Object.getPrototypeOf(source));
     seen.set(source, copy);
-    for (const key of Object.keys(source)) copy[key] = cloneDeep(source[key], seen);
+    for (const key of Object.keys(source)) {
+        const value = cloneDeep(source[key], seen);
+        if (key in copy) Object.defineProperty(copy, key, { value, writable: true, enumerable: true, configurable: true });
+        else copy[key] = value;
+    }
     return copy;
 }
 
