@@ -236,6 +236,89 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
         }
     });
 
+    describe('a row that throws while it is built on its turn', () => {
+        let live: Set<Component>;
+        let errors: string[];
+        let spy: jest.SpyInstance;
+        const card = (state: { bad: any[]; title: string }, reads: any[] = []) => (item: any) => {
+            const key = typeof item === 'object' ? item.id : item;
+            const li = new Component('li', { title: () => { reads.push(key); return state.title; } } as any);
+            live.add(li);
+            li.motif.setDisposable(() => { live.delete(li); });
+            li.view = (): any => {
+                if (state.bad.includes(key)) throw new Error('row ' + key);
+                (li.element as HTMLElement).textContent = typeof item === 'object' ? item.title : item;
+                return null;
+            };
+            return li;
+        };
+        const codes = () => errors.flatMap(e => e.match(/MJX\d+(?=:)/) ?? []);
+
+        beforeEach(() => {
+            live = new Set();
+            errors = [];
+            spy = jest.spyOn(console, 'error').mockImplementation((...args: any[]) => { errors.push(args.map(String).join(' ')); });
+        });
+        afterEach(() => { spy.mockRestore(); });
+
+        test.each([
+            ['objects', notes(7), { id: 7, title: 'n7' }, 4, ['n0', 'n1', 'n2', 'n3', 'n5', 'n6']],
+            ['primitives', ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6'], 'n7', 'n4', ['n0', 'n1', 'n2', 'n3', 'n5', 'n6']],
+        ])('is disposed, does not stop the others and comes back on the next list update (%s)', async (_kind, items: any[], next: any, bad: any, built: string[]) => {
+            const state = reactive({ items, bad: [bad], title: 'a' });
+            const reads: any[] = [];
+            const list = mountList(2, state as any, card(state, reads) as any);
+            await until(() => texts(list.ul).includes('n6'));
+            expect(texts(list.ul)).toEqual(built);
+            expect(codes()).toEqual(['MJX130']);
+            expect(live.size).toBe(6);
+            reads.length = 0;
+            state.title = 'b';
+            await until(() => reads.length >= 6);
+            expect(reads).not.toContain(bad);
+            state.bad = [];
+            state.items.push(next);
+            await until(() => texts(list.ul).length === 8);
+            expect(texts(list.ul)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7']);
+            expect(live.size).toBe(8);
+            expect(codes()).toEqual(['MJX130']);
+            const plain = mountList(0, reactive({ items: notes(2) }));
+            expect(comments(list.ul)).toBe(comments(plain.ul));
+            await list.component.dispose();
+            await until(() => live.size === 0);
+        });
+
+        test('comes back as well when two lists share the element', async () => {
+            const state = reactive({ a: notes(3), b: notes(6).slice(3), bad: [2, 3], title: 'a' });
+            const ul = new Component('ul', { 'x-chunk': 2 });
+            ul.bindings.list(() => state.a, card(state));
+            ul.bindings.list(() => state.b, card(state));
+            app.run(host, ul);
+            const el = ul.element as HTMLUListElement;
+            await until(() => texts(el).includes('n5'));
+            expect(texts(el)).toEqual(['n0', 'n1', 'n4', 'n5']);
+            expect(codes()).toEqual(['MJX130', 'MJX130']);
+            expect(live.size).toBe(4);
+            state.bad = [];
+            state.a.push({ id: 6, title: 'n6' });
+            state.b.push({ id: 7, title: 'n7' });
+            await until(() => texts(el).length === 8);
+            expect(texts(el)).toEqual(['n0', 'n1', 'n2', 'n6', 'n3', 'n4', 'n5', 'n7']);
+            expect(live.size).toBe(8);
+        });
+
+        test('stays as it is when the application made it', async () => {
+            const state = reactive({ items: notes(5), bad: [3], title: 'a' });
+            const rows = notes(5).map(card(state));
+            new Component('div').controls.add(...rows);
+            const list = mountList(2, state as any, ((n: Note) => rows[n.id]) as any);
+            await until(() => texts(list.ul).includes('n4'));
+            expect(texts(list.ul)).toEqual(['n0', 'n1', 'n2', 'n4']);
+            expect(codes()).toEqual(['MJX130']);
+            expect(rows.map(r => r.isDisposed)).toEqual([false, false, false, false, false]);
+        });
+    });
+
     test('disposing the list while rows are pending renders nothing more', async () => {
         const state = reactive({ items: notes(6) });
         const list = mountList(2, state);

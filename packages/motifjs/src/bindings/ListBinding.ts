@@ -160,7 +160,12 @@ export class ListBinding implements IBaseBinding {
             rowOptions.placeholder = slotOptions.placeholder;
             slotOptions.placeholder = undefined;
         }
-        this.container.controls._swap(slot, row, at);
+        try {
+            this.container.controls._swap(slot, row, at);
+        } catch (error) {
+            this._rowFailed(row);
+            throw error;
+        }
     }
 
     _rowFailed(row: ComponentBase): void {

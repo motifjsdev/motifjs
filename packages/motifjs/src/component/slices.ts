@@ -1,4 +1,5 @@
 import type { ComponentBase } from "./componentBase";
+import { listOf } from "./componentBase";
 import { reportError } from "../common/diagnostics";
 
 type HostState = { turn: number; used: number };
@@ -102,13 +103,22 @@ function schedulePump(): void {
     nextFrame(pump);
 }
 
+function releaseChild(c: ComponentBase): void {
+    try {
+        c.isWait = false;
+    } catch (error) {
+        if (c.parent) listOf(c.parent)?._rowFailed(c);
+        throw error;
+    }
+}
+
 function release(c: ComponentBase, host: ComponentBase): void {
     (c as any)._slice = false;
     releasing = host;
     try {
         const materialize = (c as any)._materialize;
         if (typeof materialize === 'function') materialize.call(c);
-        else c.isWait = false;
+        else releaseChild(c);
     } catch (error) {
         reportError('MJX130', error);
     } finally {
