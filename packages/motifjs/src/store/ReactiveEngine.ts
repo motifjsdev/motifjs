@@ -1,5 +1,5 @@
 
-import { Flags, TargetType, UnwrapValueRefs, clearedProxies, getRaw, getTargetType, isObject, pauseTracking, resetTracking, enableTracking } from "./common";
+import { Flags, TargetType, UnwrapValueRefs, clearedProxies, getRaw, getTargetType, isMap, isObject, isSet, pauseTracking, resetTracking, enableTracking } from "./common";
 import { createGetter } from "./handlers/getter";
 import { createSetter } from "./handlers/setter";
 import { createDelete, createHas, createOwn } from "./handlers/orhers";
@@ -42,17 +42,22 @@ function cloneError(source: any, seen: WeakMap<object, any>): any {
     return copy;
 }
 
+function isNative(source: any, tag: string): boolean {
+    return !(Symbol.toStringTag in source) && Object.prototype.toString.call(source) === tag;
+}
+
 function cloneDeep(item: any, seen: WeakMap<object, any>): any {
     if (item === null || typeof item !== 'object') return item;
     const source: any = getRaw(item);
     if (seen.has(source)) return seen.get(source);
     if (source instanceof Number || source instanceof String || source instanceof Boolean) return source.valueOf();
-    if (source instanceof Date) {
+    const own = Object.getPrototypeOf(source) === Object.prototype;
+    if (source instanceof Date || (!own && isNative(source, '[object Date]'))) {
         const copy = new Date(source.getTime());
         seen.set(source, copy);
         return copy;
     }
-    if (source instanceof RegExp) {
+    if (source instanceof RegExp || (!own && isNative(source, '[object RegExp]'))) {
         const copy = new RegExp(source.source, source.flags);
         copy.lastIndex = source.lastIndex;
         seen.set(source, copy);
@@ -64,13 +69,13 @@ function cloneDeep(item: any, seen: WeakMap<object, any>): any {
         seen.set(source, copy);
         return copy;
     }
-    if (source instanceof Map) {
+    if (!own && isMap(source)) {
         const copy = new Map();
         seen.set(source, copy);
         source.forEach((value: any, key: any) => copy.set(cloneDeep(key, seen), cloneDeep(value, seen)));
         return copy;
     }
-    if (source instanceof Set) {
+    if (!own && isSet(source)) {
         const copy = new Set();
         seen.set(source, copy);
         source.forEach((value: any) => copy.add(cloneDeep(value, seen)));
@@ -96,7 +101,7 @@ function cloneDeep(item: any, seen: WeakMap<object, any>): any {
         }
         if (isPlatformObject(source)) return source;
     }
-    if (source instanceof Error) return cloneError(source, seen);
+    if (source instanceof Error || (!own && isNative(source, '[object Error]'))) return cloneError(source, seen);
     const copy = Object.create(Object.getPrototypeOf(source));
     seen.set(source, copy);
     for (const key of Object.keys(source)) {
@@ -189,7 +194,7 @@ export class ReactiveEngine {
         if (!isObject(model)) return;
         const seen = new Set<any>([getRaw(model)]);
         for (const item of seen) {
-            const inner = item instanceof Map || item instanceof Set ? item.values() : Object.keys(item).map((key) => item[key]);
+            const inner = isMap(item) || isSet(item) ? item.values() : Object.keys(item).map((key) => item[key]);
             for (const value of inner) {
                 const raw = getRaw(value);
                 if (isObject(raw) && getTargetType(raw) !== TargetType.SYSTEM) seen.add(raw);

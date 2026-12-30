@@ -36,6 +36,19 @@ export function isReadonly(candidate: unknown): boolean {
     return Boolean((candidate as any)[Flags.IS_READONLY]);
 }
 
+function isBuiltIn(value: unknown, tag: string, probe: Function): boolean {
+    if (!isObject(value) || !(Symbol.toStringTag in value) || Object.prototype.toString.call(value) !== tag) return false;
+    try { probe.call(value, undefined); return true; } catch { return false; }
+}
+
+export function isMap(value: unknown): value is Map<any, any> {
+    return value instanceof Map || isBuiltIn(value, '[object Map]', Map.prototype.has);
+}
+
+export function isSet(value: unknown): value is Set<any> {
+    return value instanceof Set || isBuiltIn(value, '[object Set]', Set.prototype.has);
+}
+
 export function hasOwn(target: object, key: PropertyKey): boolean {
     return Object.prototype.hasOwnProperty.call(target, key);
 }

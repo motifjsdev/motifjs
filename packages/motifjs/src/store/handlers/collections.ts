@@ -1,5 +1,5 @@
 import { ReactiveEngine } from "../ReactiveEngine";
-import { ITERATE_KEY, getRaw, hasOwn, isObject } from "../common";
+import { ITERATE_KEY, getRaw, hasOwn, isMap, isObject, isSet } from "../common";
 import { track, trigger } from "../reactivity-core";
 import { NOT_META, readMeta } from "./getter";
 import { watching, wrote } from "../../devtools/changes";
@@ -21,8 +21,9 @@ const OPTIONAL_METHODS = new Set<PropertyKey>([...SET_OPERATIONS, 'getOrInsert',
 
 function isOwnMethod(target: AnyCollection, key: PropertyKey): boolean {
     if (!OPTIONAL_METHODS.has(key)) return false;
-    const native: any = [Map, Set, WeakMap, WeakSet].find(type => target instanceof type)!.prototype;
-    return (target as any)[key] !== native[key];
+    let native: any = Object.getPrototypeOf(target);
+    for (let next = native && Object.getPrototypeOf(native); next && Object.getPrototypeOf(next); next = Object.getPrototypeOf(next)) native = next;
+    return native === null || (target as any)[key] !== native[key];
 }
 
 function itemsByRaw(source: AnyCollection): Map<any, any> {
@@ -43,8 +44,9 @@ function reactiveItemsByRaw(source: AnyCollection): Map<any, any> | null {
 
 function rawOperand(other: any): any {
     const source = getRaw(other);
-    if (!(source instanceof Map || source instanceof Set)) return other;
-    if (source !== other) track(source, source instanceof Map ? KEYS_KEY : ITERATE_KEY);
+    const map = isMap(source);
+    if (!map && !isSet(source)) return other;
+    if (source !== other) track(source, map ? KEYS_KEY : ITERATE_KEY);
     return reactiveItemsByRaw(source) ?? source;
 }
 
@@ -68,7 +70,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
     const wrap = (value: unknown) => isObject(value) ? engine.reactive(value) : value;
     const wrapKey = (key: unknown) => engine.isReadonly ? wrap(key) : key;
     const wrapEntry = (target: AnyCollection) =>
-        target instanceof Map
+        isMap(target)
             ? ([key, value]: [unknown, unknown]) => [wrapKey(key), wrap(value)]
             : ([value]: [unknown, unknown]) => { const item = wrap(value); return [item, item]; };
 
@@ -113,7 +115,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             if (engine.isReadonly) throw motifError('MJX212', 'call delete()');
             const target = getRaw(this);
             const found = lookupKey(target, key);
-            /* @DEV-ONLY */ const before = watching() ? { value: target instanceof Map ? target.get(found) : found } : null;
+            /* @DEV-ONLY */ const before = watching() ? { value: isMap(target) ? target.get(found) : found } : null;
             const removed = target.delete(found);
             /* @DEV-ONLY */ if (removed && before !== null) wrote({ target, kind: 'delete', key: found, previous: before.value });
             if (removed) changed(target, found, true);
@@ -124,7 +126,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             const target = getRaw(this);
             if (target.size === 0) return;
             const keys = Array.from(target.keys());
-            /* @DEV-ONLY */ const before = watching() ? (target instanceof Map ? Array.from(target.entries()) : Array.from(target.values())) : null;
+            /* @DEV-ONLY */ const before = watching() ? (isMap(target) ? Array.from(target.entries()) : Array.from(target.values())) : null;
             target.clear();
             /* @DEV-ONLY */ if (before !== null) wrote({ target, kind: 'clear', removed: before });
             for (const key of keys) trigger(target, key);
@@ -135,15 +137,15 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             const target = getRaw(this);
             track(target, ITERATE_KEY);
             const owner = this;
-            const isMap = target instanceof Map;
+            const map = isMap(target);
             target.forEach((value: any, key: any) => {
                 const item = wrap(value);
-                callback.call(thisArg, item, isMap ? wrapKey(key) : item, owner);
+                callback.call(thisArg, item, map ? wrapKey(key) : item, owner);
             });
         },
         keys(this: AnyCollection) {
             const target = getRaw(this);
-            if (target instanceof Map) {
+            if (isMap(target)) {
                 track(target, KEYS_KEY);
                 return engine.isReadonly ? wrapIterator(target.keys(), wrap) : target.keys();
             }
@@ -163,7 +165,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
         [Symbol.iterator](this: AnyCollection) {
             const target = getRaw(this);
             track(target, ITERATE_KEY);
-            return target instanceof Map
+            return isMap(target)
                 ? wrapIterator(target.entries(), wrapEntry(target))
                 : wrapIterator(target.values(), wrap);
         },
@@ -187,7 +189,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             const own = reactiveItemsByRaw(target);
             const right = rawOperand(other);
             const result = own === null ? target[name](right) : (new Set(own.keys()) as any)[name](right);
-            if (!(result instanceof Set) || (own === null && right === other && !engine.isReadonly)) return result;
+            if (typeof result === 'boolean' || (own === null && right === other && !engine.isReadonly)) return result;
             let given: Map<any, any> | null = null;
             const items = new Set();
             for (const raw of result) {
