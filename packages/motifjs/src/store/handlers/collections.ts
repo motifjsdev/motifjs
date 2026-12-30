@@ -20,8 +20,9 @@ const SET_OPERATIONS = ['union', 'intersection', 'difference', 'symmetricDiffere
 const OPTIONAL_METHODS = new Set<PropertyKey>([...SET_OPERATIONS, 'getOrInsert', 'getOrInsertComputed']);
 
 function isOwnMethod(target: AnyCollection, key: PropertyKey): boolean {
-    const native: any = target instanceof Map ? Map.prototype : Set.prototype;
-    return OPTIONAL_METHODS.has(key) && (target as any)[key] !== native[key];
+    if (!OPTIONAL_METHODS.has(key)) return false;
+    const native: any = [Map, Set, WeakMap, WeakSet].find(type => target instanceof type)!.prototype;
+    return (target as any)[key] !== native[key];
 }
 
 function itemsByRaw(source: AnyCollection): Map<any, any> {

@@ -133,6 +133,49 @@ describe('asReadonly', () => {
         rejects(() => view.tags.add('y'), 'add()');
     });
 
+    describe.each([['Map', Map], ['WeakMap', WeakMap]] as [string, any][])('getOrInsert and getOrInsertComputed of a %s', (_name, Type) => {
+        const added: string[] = [];
+        beforeAll(() => {
+            for (const name of ['getOrInsert', 'getOrInsertComputed']) {
+                if (name in Type.prototype) continue;
+                added.push(name);
+                Object.defineProperty(Type.prototype, name, {
+                    configurable: true,
+                    writable: true,
+                    value(this: any, key: any, value: any) {
+                        if (!this.has(key)) this.set(key, name === 'getOrInsert' ? value : value(key));
+                        return this.get(key);
+                    },
+                });
+            }
+        });
+        afterAll(() => { for (const name of added) delete Type.prototype[name]; });
+
+        test('are refused through a view and leave the data as it was', () => {
+            const key = {};
+            const raw = new Type();
+            const view: any = asReadonly(raw);
+            rejects(() => view.getOrInsert(key, 1), 'getOrInsert()');
+            rejects(() => view.getOrInsertComputed(key, () => 1), 'getOrInsertComputed()');
+            expect(raw.has(key)).toBe(false);
+        });
+
+        test('wake the readers of the key when they add it', async () => {
+            const [first, second] = [{}, {}];
+            const state: any = reactive(new Type());
+            const seen: any[] = [];
+            const stop = effect(() => { seen.push([state.get(first), state.get(second)]); });
+            expect(state.getOrInsert(first, 1)).toBe(1);
+            await flush();
+            expect(state.getOrInsertComputed(second, () => 2)).toBe(2);
+            await flush();
+            expect(state.getOrInsert(first, 9)).toBe(1);
+            await flush();
+            expect(seen).toStrictEqual([[undefined, undefined], [1, undefined], [1, 2]]);
+            stop();
+        });
+    });
+
     test('array reading methods work on a view and are followed', async () => {
         const state = reactive({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] });
         const view = asReadonly(state);
