@@ -17,6 +17,18 @@ function changed(target: object, key: unknown, keysChanged: boolean) {
     if (keysChanged) trigger(target, KEYS_KEY);
 }
 
+const SET_OPERATIONS = ['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'];
+
+function rawOperand(other: any): any {
+    const source = getRaw(other);
+    if (!(source instanceof Map || source instanceof Set)) return other;
+    if (source !== other) track(source, source instanceof Map ? KEYS_KEY : ITERATE_KEY);
+    for (const item of source.keys()) {
+        if (getRaw(item) !== item) return new Set(Array.from(source.keys(), getRaw));
+    }
+    return source;
+}
+
 function lookupKey(target: AnyCollection, key: unknown) {
     return target.has(key) ? key : getRaw(key);
 }
@@ -41,7 +53,7 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
             ? ([key, value]: [unknown, unknown]) => [wrapKey(key), wrap(value)]
             : ([value]: [unknown, unknown]) => { const item = wrap(value); return [item, item]; };
 
-    return {
+    const methods: Record<PropertyKey, Function> = {
         get(this: Map<any, any>, key: unknown) {
             const target = getRaw(this);
             const found = lookupKey(target, key);
@@ -136,7 +148,28 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
                 ? wrapIterator(target.entries(), wrapEntry(target))
                 : wrapIterator(target.values(), wrap);
         },
+        getOrInsert(this: Map<any, any>, key: unknown, value: unknown) {
+            if (engine.isReadonly) throw motifError('MJX212', 'call getOrInsert()');
+            const target = getRaw(this);
+            if (!target.has(lookupKey(target, key))) methods.set.call(this, key, value);
+            return methods.get.call(this, key);
+        },
+        getOrInsertComputed(this: Map<any, any>, key: unknown, create: (key: unknown) => unknown) {
+            if (engine.isReadonly) throw motifError('MJX212', 'call getOrInsertComputed()');
+            const target = getRaw(this);
+            if (!target.has(lookupKey(target, key))) methods.set.call(this, key, create(key));
+            return methods.get.call(this, key);
+        },
     };
+    for (const name of SET_OPERATIONS) {
+        methods[name] = function (this: Set<any>, other: unknown, ...rest: unknown[]) {
+            const target: any = getRaw(this);
+            if (!(target instanceof Set)) return (target as any)[name].call(engine.isReadonly ? this : target, other, ...rest);
+            track(target, ITERATE_KEY);
+            return wrap((target as any)[name](rawOperand(other)));
+        };
+    }
+    return methods;
 }
 
 export function createCollectionHandler(engine: ReactiveEngine): ProxyHandler<AnyCollection> {
