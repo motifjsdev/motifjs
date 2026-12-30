@@ -697,7 +697,7 @@ export class UrlRoutingModule {
         }
 
         if (candidates.length === 0) {
-            uri = this.spelled(uri);
+            uri = this._spelledByTable(uri);
             const catchAll = (this.routeCollection?.records || []).find(r => r.fullPath === '/*' && this.validateChain(uri, r, {}));
             if (catchAll) {
                 const mergedExtend: Record<string, any> = {};
@@ -965,6 +965,18 @@ export class UrlRoutingModule {
     public spelled(uri: string): string {
         uri = canonicalUri(uri);
         if (typeof uri !== 'string' || !uri.startsWith('/')) return uri;
+        let first: string | null = null;
+        for (const rec of this.routeCollection?.records || []) {
+            const spelled = rec.scanner.spell(uri);
+            if (spelled === null || spelled === first) continue;
+            if (first !== null) return this.resolve(uri).uri;
+            if (!rec.chain.some(item => item.validate)) return spelled;
+            first = spelled;
+        }
+        return first ?? this._spelledByTable(uri);
+    }
+
+    private _spelledByTable(uri: string): string {
         const records = this.routeCollection?.records || [];
         for (const rec of records) {
             const spelled = rec.scanner.spell(uri);

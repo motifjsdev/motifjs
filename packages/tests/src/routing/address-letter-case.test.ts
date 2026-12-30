@@ -201,6 +201,16 @@ describe('an address written in another letter case', () => {
         expect(window.location.pathname).toBe('/NoWhere/At');
     });
 
+    test('middlewares see an unknown address below a layout in the letters of the layout', async () => {
+        prepare('history', '/');
+        const middle: string[] = [];
+        app.use(async (ctx: any, next: any) => { middle.push(ctx.uri); await next(); });
+        await run();
+        middle.length = 0;
+        await app.navigate('/ADMIN/Nowhere');
+        expect(middle).toEqual(['/admin/Nowhere']);
+    });
+
     test('middleware and validate see the path as the route defines it', async () => {
         const uris: string[] = [], validated: string[] = [];
         const table: any[] = routes();
@@ -238,5 +248,78 @@ describe('an address written in another letter case', () => {
         expect(marked('on')).toEqual(['/Admin', '/ADMIN/Users']);
         await app.navigate('/NOTES/AB');
         expect(marked('here')).toEqual(['/Notes/AB']);
+    });
+
+    describe('two routes that differ only in letter case, the first refusing the address', () => {
+        const items = () => [
+            { path: '/', control: page('home') },
+            { path: '/Items/{number}', control: page('number'), validate: (e: any) => /^\d+$/.test(e.params.number) },
+            { path: '/items/{name}', control: page('name') },
+        ];
+
+        test('guards and middlewares see the path of the route that takes it', async () => {
+            prepare('history', '/', { routes: items() });
+            const middle: string[] = [];
+            app.use(async (ctx: any, next: any) => { middle.push(ctx.uri); await next(); });
+            app.useGuard(({ to }, next) => { seen.push(to.path); next(); });
+            await run();
+            seen.length = middle.length = 0;
+            await app.navigate('/ITEMS/abc');
+            expect(shown()).toEqual(['name']);
+            expect(seen).toEqual(['/items/abc']);
+            await app.navigate('/ITEMS/5');
+            expect(shown()).toEqual(['number']);
+            expect(seen).toEqual(['/items/abc', '/Items/5']);
+            expect(middle).toEqual(seen);
+        });
+
+        test('a second navigation to the same address is skipped', async () => {
+            prepare('history', '/', { routes: items() });
+            app.useGuard(({ to }, next) => { seen.push(to.path); next(); });
+            await run();
+            await app.navigate('/items/abc');
+            const guarded = seen.length;
+            expect(await app.navigate('/items/abc')).toEqual({ ok: true, skipped: true, uri: '/items/abc' });
+            expect(seen.length).toBe(guarded);
+        });
+
+        test('an address both refuse is not found', async () => {
+            const both = items();
+            both[2].validate = () => false;
+            prepare('history', '/', { routes: both });
+            await run();
+            expect((await app.navigate('/items/abc')).ok).toBe(false);
+        });
+
+        test('a layout can be the one that refuses', async () => {
+            const layout = (name: string) => () => {
+                const shell = new Page(name);
+                shell.controls.add(new RouterView({}));
+                return shell;
+            };
+            prepare('history', '/', { routes: [
+                { path: '/', control: page('home') },
+                { path: '/Items', control: layout('refused'), validate: () => false, childs: [{ path: '/{number}', control: page('number') }] },
+                { path: '/items', control: layout('items'), childs: [{ path: '/{name}', control: page('name') }] },
+            ] });
+            const middle: string[] = [];
+            app.use(async (ctx: any, next: any) => { middle.push(ctx.uri); await next(); });
+            await run();
+            middle.length = 0;
+            await app.navigate('/ITEMS/abc');
+            expect(shown()).toEqual(['items', 'name']);
+            expect(middle).toEqual(['/items/abc']);
+            expect(await app.navigate('/items/abc')).toEqual({ ok: true, skipped: true, uri: '/items/abc' });
+        });
+
+        test.each(['history', 'hash'] as const)('opening the application there writes the path of the route that takes it (%s mode)', async mode => {
+            prepare(mode, '/ITEMS/abc?q=A', { routes: items() });
+            app.useGuard(({ to }, next) => { seen.push(to.path); next(); });
+            await run();
+            expect(shown()).toEqual(['name']);
+            expect(app.router.uri).toBe('/items/abc?q=A');
+            expect(address(mode)).toBe('/items/abc?q=A');
+            expect(seen[0]).toBe('/items/abc?q=A');
+        });
     });
 });
