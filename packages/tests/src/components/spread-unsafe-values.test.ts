@@ -31,6 +31,7 @@ function mount(child: any): { host: HTMLElement; root: Component } {
 }
 
 const Anchor = () => evalJsx(`function A(p){ return <a {...p}>link</a>; }`, 'A');
+const Animate = () => evalJsx(`function A(p){ return <svg><animate {...p} /></svg>; }`, 'A');
 const Box = () => evalJsx(`function A(p){ return <div {...p} />; }`, 'A');
 const Frame = () => evalJsx(`function A(p){ return <iframe {...p} />; }`, 'A');
 
@@ -112,6 +113,19 @@ describe('spread on a DOM tag: innerHTML, srcdoc and javascript: URLs', () => {
         expect(el.hasAttribute('href')).toBe(false);
         expect(el.getAttribute('title')).toBe('t');
         expect(warned('MJX125')).toBe(true);
+        await root.dispose();
+    });
+
+    test.each(['by', 'to', 'from'])('%s of an SVG animation is dropped when it is a javascript: URL', async (key) => {
+        const { host, root } = mount(Animate()({ [key]: 'javascript:alert(1)', attributeName: 'href' }));
+        expect(host.querySelector('animate')!.hasAttribute(key)).toBe(false);
+        expect(warned('MJX125')).toBe(true);
+        await root.dispose();
+    });
+
+    test('by of an SVG animation keeps a plain value', async () => {
+        const { host, root } = mount(Animate()({ by: '50', attributeName: 'x' }));
+        expect(host.querySelector('animate')!.getAttribute('by')).toBe('50');
         await root.dispose();
     });
 

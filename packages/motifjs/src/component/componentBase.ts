@@ -3039,7 +3039,7 @@ const PLAIN_ELEMENT_SKIP = new Set([
 ]);
 
 const SPREAD_HTML_KEYS = new Set(['innerhtml', 'srcdoc']);
-const SPREAD_URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'to', 'from', 'values']);
+const SPREAD_URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'to', 'from', 'by', 'values']);
 const JAVASCRIPT_URL = /^[\u0000-\u001F ]*j[\r\n\t]*a[\r\n\t]*v[\r\n\t]*a[\r\n\t]*s[\r\n\t]*c[\r\n\t]*r[\r\n\t]*i[\r\n\t]*p[\r\n\t]*t[\r\n\t]*:/i;
 
 function isJavascriptUrl(key: string, value: unknown): boolean {
