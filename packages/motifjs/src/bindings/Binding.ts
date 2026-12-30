@@ -1,6 +1,6 @@
 
 import { ComponentBase } from "../component/componentBase";
-import { attrHolds, keepOwnProperty } from "../component/attrHold";
+import { attrHolds, keepOwnProperty, writeProperty } from "../component/attrHold";
 import { effect } from "../store/reactivity-core";
 import { effectOwner } from "../devtools/reactivity";
 import { BindingFormatInfo, IBaseBinding } from "./IBaseBinding";
@@ -207,7 +207,7 @@ export class Binding implements IBaseBinding {
                 break;
             case 'innerhtml':
             case 'html':
-                this._component.element.innerHTML = (value);
+                this._component.element.innerHTML = (value ?? '');
                 this._component.motif.trigger('htmlChanged', { value: value });
                 break;
             case 'visible':
@@ -243,7 +243,7 @@ export class Binding implements IBaseBinding {
                 } else if (this._component.element && this.propertyName in this._component.element) {
                     if (attrHolds.live !== 0 && keepOwnProperty(this._component, this.propertyName, value)) break;
                     if (this.propertyName === 'value' && keepsTypedNumber(this._component.element, value)) break;
-                    (this._component.element as any)[this.propertyName] = value;
+                    writeProperty(this._component.element, this.propertyName, value);
                 } else if (this.propertyName in this._component) {
                     (this._component as any)[this.propertyName] = value;
                 }

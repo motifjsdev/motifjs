@@ -85,7 +85,7 @@ describe('a number input keeps the text while the user types', () => {
             const written = jest.spyOn(el, 'value', 'set');
             state.n = null;
             await settle();
-            expect(written).toHaveBeenCalledWith(kind === 'model' ? '' : null);
+            expect(written).toHaveBeenCalledWith('');
             written.mockRestore();
         });
     });

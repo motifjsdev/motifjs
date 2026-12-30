@@ -8,7 +8,7 @@ import { isComponentLike } from "./componentBase";
 import { reportError } from "../common/diagnostics";
 import { isDomElement } from "../common/functions";
 import { IDisposable } from "../disposable/IDisposable";
-import { addHold, attrHolds, holdsKey, keepOwn, NO_OWN, NO_RECORD, OWN_BELOW } from "./attrHold";
+import { addHold, attrHolds, holdsKey, keepOwn, NO_OWN, NO_RECORD, OWN_BELOW, writeProperty } from "./attrHold";
 
 export type ElementTypes = Node | Element | HTMLElement | Text | DocumentFragment | Comment | HTMLDivElement;
 
@@ -454,6 +454,12 @@ export class controlAttribute<ElementType extends ElementTypes> implements IAttr
         const isBool = typeof raw === 'boolean';
 
         if (isUnset) {
+            if (typeof key === 'string' && PROPERTY_VALUES.has(key) && this._attrMap.has(key)) {
+                try {
+                    const target = this._parent.element as any;
+                    if (key !== 'value' || !keepsTypedNumber(target, raw)) writeProperty(target, key, key === 'value' ? undefined : '');
+                } catch { }
+            }
             if (el) { try { (el as Element).removeAttribute(String(key)); } catch { } }
             this._attrMap.delete(key);
             return;

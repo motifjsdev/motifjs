@@ -85,6 +85,23 @@ function attrKeyOf(name: string): string {
     return name.toLowerCase();
 }
 
+const TEXT_PROPERTIES = new Set<string>(['value', 'innerText', 'defaultValue']);
+
+export function writeProperty(el: any, name: string, value: any): void {
+    if ((value === null || value === undefined) && el.nodeType === 1 && el.localName.indexOf('-') === -1) {
+        const isText = typeof el[name] === 'string';
+        if (isText && TEXT_PROPERTIES.has(name)) {
+            el[name] = '';
+            return;
+        }
+        if (isText || (name === 'value' && value === undefined)) {
+            el.removeAttribute(attrKeyOf(name));
+            return;
+        }
+    }
+    el[name] = value;
+}
+
 function writeHeld(attr: any, key: string | symbol, value: any): void {
     const writer = attrHolds.writer;
     attrHolds.writer = attr;
@@ -105,7 +122,7 @@ function giveBack(attr: any, key: string | symbol, own: any, rest: HoldRecord[],
         } else if (own instanceof OwnProperty) {
             const el = attr._getElement();
             if (el) {
-                el[own.name] = own.value;
+                writeProperty(el, own.name, own.value);
             }
         } else if (own !== NO_OWN) {
             writeHeld(attr, key, own);

@@ -59,12 +59,10 @@ async function main() {
         await sleep(5);
         record(`${kind}: an emptied box is null`, state.n === null && el.value === '' && !el.validity.badInput, `model=${state.n}`);
 
-        if (kind !== 'attr') {
-            await type(el, '7');
-            state.n = null;
-            await sleep(5);
-            record(`${kind}: null from code empties the box`, el.value === '', el.value);
-        }
+        await type(el, '7');
+        state.n = null;
+        await sleep(5);
+        record(`${kind}: null from code empties the box`, el.value === '', el.value);
         input.dispose();
     }
 
