@@ -1,5 +1,5 @@
 
-import { Flags, TargetType, UnwrapValueRefs, getRaw, getTargetType, isObject, pauseTracking, resetTracking, enableTracking } from "./common";
+import { Flags, TargetType, UnwrapValueRefs, clearedProxies, getRaw, getTargetType, isObject, pauseTracking, resetTracking, enableTracking } from "./common";
 import { createGetter } from "./handlers/getter";
 import { createSetter } from "./handlers/setter";
 import { createDelete, createHas, createOwn } from "./handlers/orhers";
@@ -144,19 +144,21 @@ export class ReactiveEngine {
     }
 
     clearModel(model: any): void {
-        if (model != null && model != undefined) {
-            Object.keys(model).forEach((key) => {
-                if (typeof model[key] === 'object') {
-                    if (AllreactiveMap.has(model[key]) || AllreactiveMap.has(getRaw(model[key]))) {
-                        this.clearModel(model[key])
-                    }
-                }
-                AllreactiveMap.delete(getRaw(model[key]));
-                AllreactiveMap.delete(model[key]);
-            })
-            AllreactiveMap.delete(getRaw(model));
-            AllreactiveMap.delete(model);
+        if (!isObject(model)) return;
+        const seen = new Set<any>([getRaw(model)]);
+        for (const item of seen) {
+            const inner = item instanceof Map || item instanceof Set ? item.values() : Object.keys(item).map((key) => item[key]);
+            for (const value of inner) {
+                const raw = getRaw(value);
+                if (isObject(raw) && getTargetType(raw) !== TargetType.SYSTEM) seen.add(raw);
+            }
         }
+        seen.forEach((item) => {
+            const proxy = AllreactiveMap.get(item);
+            if (proxy === undefined) return;
+            clearedProxies.add(proxy);
+            AllreactiveMap.delete(item);
+        });
     }
 
     track(model: any, key: any) {

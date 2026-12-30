@@ -1,5 +1,5 @@
 import { ReactiveEngine } from "../ReactiveEngine"
-import { Flags, closeSetup, hasOwn, isIntrinsicSymbol, isObject, pauseTracking, resetTracking, setupActive } from "../common"
+import { Flags, clearedProxies, closeSetup, hasOwn, isIntrinsicSymbol, isObject, pauseTracking, resetTracking, setupActive } from "../common"
 import { track } from "../reactivity-core"
 
 const ARRAY_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'reverse', 'sort'])
@@ -12,7 +12,7 @@ const metaReaders = new Map<symbol, MetaReader>([
     [Flags.IS_READONLY, engine => engine.isReadonly],
     [Flags.IS_SUPERFICIAL, engine => engine.superficial],
     [Flags.GET_SETUP, (_engine, target) => target],
-    [Flags.RAW, (engine, target, receiver) => engine.ReactiveMap().get(target) === receiver ? target : NOT_META],
+    [Flags.RAW, (engine, target, receiver) => engine.ReactiveMap().get(target) === receiver || clearedProxies.has(receiver) ? target : NOT_META],
 ])
 
 export function readMeta(engine: ReactiveEngine, target: any, key: unknown, receiver: any): unknown {

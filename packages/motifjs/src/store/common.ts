@@ -19,6 +19,7 @@ export const enum TargetType {
 export const ITERATE_KEY = Symbol('')
 export const RANGE_KEY = Symbol('')
 export let followTracking: boolean = true;
+export const clearedProxies = new WeakSet<object>();
 export const arrayMutation: { target: object | null; from: number } = { target: null, from: Infinity };
 
 
