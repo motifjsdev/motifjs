@@ -21,8 +21,11 @@ export function isReadonlyView(value: unknown): boolean {
 
 function isPlatformObject(source: any): boolean {
     for (let proto = Object.getPrototypeOf(source); proto !== null; proto = Object.getPrototypeOf(proto)) {
+        const type = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
+        const native = typeof type !== 'function' || Function.prototype.toString.call(type).includes('[native code]');
         const tag = Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag);
-        if (tag !== undefined && tag.writable === false) return true;
+        if (tag !== undefined && tag.writable === false) return native || (globalThis as any)[type.name] === type;
+        if (!native) return false;
     }
     return false;
 }

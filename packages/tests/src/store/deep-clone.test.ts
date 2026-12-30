@@ -150,6 +150,39 @@ describe('deepClone', () => {
         expect(c.fail.name).toBe('AbortError');
     });
 
+    test('a class that extends a platform class is copied with its own fields', () => {
+        class Store extends EventTarget { items = [1]; }
+        class NoteStore extends Store { }
+        class Shared extends EventTarget { items = [1]; }
+        class Upload extends Blob { items = [1]; }
+        (globalThis as any).Shared = Shared;
+        for (const src of [new Store(), new NoteStore(), new Shared(), new Upload(['abc'])]) {
+            const c = deepClone(reactive({ src })).src;
+            expect(c).not.toBe(src);
+            expect(c).toBeInstanceOf(src.constructor);
+            c.items.push(2);
+            expect(src.items).toStrictEqual([1]);
+        }
+        delete (globalThis as any).Shared;
+    });
+
+    test('a class whose toStringTag is a fixed value is still copied', () => {
+        for (const configurable of [true, false]) {
+            class Money { items = [1]; }
+            Object.defineProperty(Money.prototype, Symbol.toStringTag, { value: 'Money', configurable });
+            const src = new Money();
+            const c = deepClone(src);
+            c.items.push(2);
+            expect(c).toBeInstanceOf(Money);
+            expect(src.items).toStrictEqual([1]);
+        }
+    });
+
+    test('a running generator is passed by reference', () => {
+        const steps = (function* () { yield 5; })();
+        expect(deepClone({ steps }).steps.next().value).toBe(5);
+    });
+
     test('a class with its own toStringTag is still copied', () => {
         class Money {
             amount = 5;

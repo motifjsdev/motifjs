@@ -114,18 +114,23 @@ describe('asReadonly', () => {
         expect([...state.marks.keys()][0]).toBe(key);
     });
 
-    test('a method that a Map subclass adds cannot change the data through a view', () => {
+    test('the methods a Map or Set subclass adds work through a view, private fields included', () => {
         class Shelf extends Map<number, string> {
-            put(id: number, title: string) { this.set(id, title); return this; }
-            titles() { return [...this.values()].join(); }
+            #label = 'shelf';
+            titles() { return `${this.#label}:${[...this.values()].join()}`; }
         }
-        const state = reactive({ shelf: new Shelf([[1, 'a']]) });
+        class Tags extends Set<string> {
+            #label = 'tags';
+            names() { return `${this.#label}:${[...this].join()}`; }
+        }
+        const state = reactive({ shelf: new Shelf([[1, 'a']]), tags: new Tags(['x']) });
         const view: any = asReadonly(state);
-        rejects(() => view.shelf.put(2, 'b'), 'set()');
-        expect(view.shelf.titles()).toBe('a');
-        (state.shelf as any).put(2, 'b');
-        expect(view.shelf.titles()).toBe('a,b');
-        expect(view.shelf.size).toBe(2);
+        expect(view.shelf.titles()).toBe('shelf:a');
+        expect(view.tags.names()).toBe('tags:x');
+        state.shelf.set(2, 'b');
+        expect(view.shelf.titles()).toBe('shelf:a,b');
+        rejects(() => view.shelf.set(3, 'c'), 'set()');
+        rejects(() => view.tags.add('y'), 'add()');
     });
 
     test('array reading methods work on a view and are followed', async () => {

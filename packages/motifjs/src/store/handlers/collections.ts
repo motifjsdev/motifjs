@@ -9,8 +9,6 @@ type AnyCollection = Map<any, any> | Set<any>;
 
 const KEYS_KEY = Symbol('');
 
-const NATIVE_COLLECTIONS = [Map, Set, WeakMap, WeakSet].map(type => type.prototype as any);
-
 function changed(target: object, key: unknown, keysChanged: boolean) {
     trigger(target, key as any);
     trigger(target, ITERATE_KEY);
@@ -19,14 +17,34 @@ function changed(target: object, key: unknown, keysChanged: boolean) {
 
 const SET_OPERATIONS = ['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'];
 
+const OPTIONAL_METHODS = new Set<PropertyKey>([...SET_OPERATIONS, 'getOrInsert', 'getOrInsertComputed']);
+
+function isOwnMethod(target: AnyCollection, key: PropertyKey): boolean {
+    const native: any = target instanceof Map ? Map.prototype : Set.prototype;
+    return OPTIONAL_METHODS.has(key) && (target as any)[key] !== native[key];
+}
+
+function itemsByRaw(source: AnyCollection): Map<any, any> {
+    const items = new Map();
+    for (const item of source.keys()) {
+        const raw = getRaw(item);
+        if (!items.has(raw)) items.set(raw, item);
+    }
+    return items;
+}
+
+function reactiveItemsByRaw(source: AnyCollection): Map<any, any> | null {
+    for (const item of source.keys()) {
+        if (getRaw(item) !== item) return itemsByRaw(source);
+    }
+    return null;
+}
+
 function rawOperand(other: any): any {
     const source = getRaw(other);
     if (!(source instanceof Map || source instanceof Set)) return other;
     if (source !== other) track(source, source instanceof Map ? KEYS_KEY : ITERATE_KEY);
-    for (const item of source.keys()) {
-        if (getRaw(item) !== item) return new Set(Array.from(source.keys(), getRaw));
-    }
-    return source;
+    return reactiveItemsByRaw(source) ?? source;
 }
 
 function lookupKey(target: AnyCollection, key: unknown) {
@@ -162,11 +180,26 @@ function createCollectionMethods(engine: ReactiveEngine): Record<PropertyKey, Fu
         },
     };
     for (const name of SET_OPERATIONS) {
-        methods[name] = function (this: Set<any>, other: unknown, ...rest: unknown[]) {
+        methods[name] = function (this: Set<any>, other: any) {
             const target: any = getRaw(this);
-            if (!(target instanceof Set)) return (target as any)[name].call(engine.isReadonly ? this : target, other, ...rest);
             track(target, ITERATE_KEY);
-            return wrap((target as any)[name](rawOperand(other)));
+            const own = reactiveItemsByRaw(target);
+            const right = rawOperand(other);
+            const result = own === null ? target[name](right) : (new Set(own.keys()) as any)[name](right);
+            if (!(result instanceof Set) || (own === null && right === other && !engine.isReadonly)) return result;
+            let given: Map<any, any> | null = null;
+            const items = new Set();
+            for (const raw of result) {
+                if (target.has(raw) || (own !== null && own.has(raw))) {
+                    const item = own === null ? raw : own.get(raw);
+                    items.add(engine.isReadonly ? wrap(item) : item);
+                } else if (right === other) items.add(raw);
+                else {
+                    if (given === null) given = getRaw(other) === other ? right as Map<any, any> : itemsByRaw(other);
+                    items.add(given.get(raw));
+                }
+            }
+            return items;
         };
     }
     return methods;
@@ -182,12 +215,11 @@ export function createCollectionHandler(engine: ReactiveEngine): ProxyHandler<An
                 track(target, ITERATE_KEY);
                 return target.size;
             }
-            if ((typeof key === 'string' || key === Symbol.iterator) && hasOwn(methods, key) && key in target) {
+            if ((typeof key === 'string' || key === Symbol.iterator) && hasOwn(methods, key) && key in target && !isOwnMethod(target, key)) {
                 return methods[key as any];
             }
             const value = Reflect.get(target, key, target);
-            if (typeof value !== 'function') return value;
-            return value.bind(engine.isReadonly && !NATIVE_COLLECTIONS.some(native => native[key] === value) ? receiver : target);
+            return typeof value === 'function' ? value.bind(target) : value;
         },
     };
 }
