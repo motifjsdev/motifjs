@@ -2,6 +2,12 @@
 
 All notable changes to `@motifx/core`, `@motifx/compiler` and `@motifx-community/skills`. The three packages move together: one version number, one entry.
 
+## Unreleased
+
+### Check when updating
+
+- **Guards and middleware see an address in the letter case of the route definition.** With the route `/Admin/{id}`, both `/admin/5` and `/ADMIN/5` reach them as `/Admin/5`. A guard that compares the path in other letters (`to.path.startsWith('/admin')`) no longer matches and leaves the page unprotected: write the path as the route defines it, or check `to.meta`.
+
 ## 2.0.0
 
 Published from the `1.2.0-rc` release candidates. The changes below break code written for 1.1.0, so the version is a major one.
