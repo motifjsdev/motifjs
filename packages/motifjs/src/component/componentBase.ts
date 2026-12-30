@@ -3022,12 +3022,15 @@ const PLAIN_ELEMENT_SKIP = new Set([
 ]);
 
 const SPREAD_HTML_KEYS = new Set(['innerhtml', 'srcdoc']);
-const SPREAD_URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+const SPREAD_URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'to', 'from', 'values']);
 const JAVASCRIPT_URL = /^[\u0000-\u001F ]*j[\r\n\t]*a[\r\n\t]*v[\r\n\t]*a[\r\n\t]*s[\r\n\t]*c[\r\n\t]*r[\r\n\t]*i[\r\n\t]*p[\r\n\t]*t[\r\n\t]*:/i;
 
-function isJavascriptUrl(value: unknown): boolean {
+function isJavascriptUrl(key: string, value: unknown): boolean {
         if (value === undefined || value === null || typeof value === 'boolean') return false;
-        try { return JAVASCRIPT_URL.test(String(value)); } catch { return false; }
+        try {
+                const text = String(value);
+                return key.toLowerCase() === 'values' ? text.split(';').some(part => JAVASCRIPT_URL.test(part)) : JAVASCRIPT_URL.test(text);
+        } catch { return false; }
 }
 
 function guardSpreadUrl(key: string, read: () => any): () => any {
@@ -3039,7 +3042,7 @@ function guardSpreadUrl(key: string, read: () => any): () => any {
                         value = value();
                 }
                 if (typeof value === 'function') value = value();
-                if (!isJavascriptUrl(value)) return value;
+                if (!isJavascriptUrl(key, value)) return value;
                 reportWarning('MJX125', [key]);
                 return null;
         };
@@ -3069,7 +3072,7 @@ export function applyPlainElementProps(props: any, component: ComponentBase): vo
                 if (SPREAD_URL_ATTRIBUTES.has(lowerKey)) {
                         if (typeof v === 'function') {
                                 v = guardSpreadUrl(key, v);
-                        } else if (isJavascriptUrl(v)) {
+                        } else if (isJavascriptUrl(key, v)) {
                                 reportWarning('MJX125', [key]);
                                 continue;
                         }

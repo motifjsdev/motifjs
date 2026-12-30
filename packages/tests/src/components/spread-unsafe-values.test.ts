@@ -142,6 +142,40 @@ describe('spread on a DOM tag: innerHTML, srcdoc and javascript: URLs', () => {
         await root.dispose();
     });
 
+    test.each([
+        ['object', 'data', 'javascript:a()'],
+        ['set', 'to', 'javascript:a()'],
+        ['animate', 'from', ' JavaScript:a()'],
+        ['animate', 'values', 'javascript:a();#b'],
+        ['animate', 'values', '#a; java\tscript:a()'],
+    ])('<%s> %s=%j is dropped, given as a value or a getter', async (tag, key, value) => {
+        const make = evalJsx(`function A(p){ return <svg><a><${tag} {...p} /></a></svg>; }`, 'A');
+        for (const given of [value, () => value]) {
+            const { host, root } = mount(make({ [key]: given, id: 'x' }));
+            const el = host.querySelector('#x')!;
+            expect(el.hasAttribute(key)).toBe(false);
+            expect(warn.mock.calls.some(c => String(c[0]).includes('MJX125') && String(c[0]).includes(`'${key}'`))).toBe(true);
+            warn.mockClear();
+            await root.dispose();
+            host.remove();
+        }
+    });
+
+    test.each([
+        ['object', 'data', '/file.pdf'],
+        ['set', 'to', '#b'],
+        ['animate', 'from', '0'],
+        ['animate', 'values', '0;10;0'],
+        ['feColorMatrix', 'values', '1 0 0 0 0'],
+        ['a', 'href', '/a;javascript:b'],
+    ])('<%s> %s=%j is kept', async (tag, key, value) => {
+        const make = evalJsx(`function A(p){ return <svg><g><${tag} {...p} /></g></svg>; }`, 'A');
+        const { host, root } = mount(make({ [key]: value, id: 'x' }));
+        expect(host.querySelector('#x')!.getAttribute(key)).toBe(value);
+        expect(warned('MJX125')).toBe(false);
+        await root.dispose();
+    });
+
     test('an href getter is checked on every change', async () => {
         const state = reactive({ url: '/a' });
         const { host, root } = mount(Anchor()({ href: () => state.url }));
