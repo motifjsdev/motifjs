@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { Application, Component, reactive } from '@motifx/core';
+import { Application, Component, Frame, errorHandler, motifFragment, reactive } from '@motifx/core';
 
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
 const until = async (done: () => boolean, ms = 3000) => {
@@ -295,7 +295,7 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
             ul.bindings.list(() => state.b, card(state));
             app.run(host, ul);
             const el = ul.element as HTMLUListElement;
-            await until(() => texts(el).includes('n5'));
+            await until(() => texts(el).length === 4 && codes().length === 2);
             expect(texts(el)).toEqual(['n0', 'n1', 'n4', 'n5']);
             expect(codes()).toEqual(['MJX130', 'MJX130']);
             expect(live.size).toBe(4);
@@ -316,6 +316,423 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
             expect(texts(list.ul)).toEqual(['n0', 'n1', 'n2', 'n4']);
             expect(codes()).toEqual(['MJX130']);
             expect(rows.map(r => r.isDisposed)).toEqual([false, false, false, false, false]);
+        });
+    });
+
+    describe('a fragment row with a child that throws on its turn', () => {
+        type State = { items: { id: number }[]; bad: string[] };
+        let live: Set<string>;
+        let tried: string[];
+        let errors: string[];
+        let spy: jest.SpyInstance;
+        const codes = () => errors.flatMap(e => e.match(/MJX\d+(?=:)/) ?? []);
+        const fragment = (...children: Component[]) => {
+            const row = (motifFragment as any)({});
+            row.controls.add(...children);
+            return row as Component;
+        };
+        const cell = (state: State, text: string, tag = 'li') => {
+            const c = new Component(tag);
+            live.add(text);
+            c.motif.setDisposable(() => { live.delete(text); });
+            c.view = (): any => {
+                tried.push(text);
+                if (state.bad.includes(text)) throw new Error('cell ' + text);
+                (c.element as HTMLElement).textContent = text;
+                return null;
+            };
+            return c;
+        };
+        const mountRows = (chunk: number, state: State, row: (item: any) => Component) => {
+            const ul = new Component('ul', { 'x-chunk': chunk });
+            ul.bindings.list(() => state.items, row);
+            app.run(host, ul);
+            return ul;
+        };
+        const settled = async (ul: Component, last: string) => {
+            await until(() => texts(ul.element as HTMLElement).includes(last));
+            return ul.element as HTMLUListElement;
+        };
+        const ids = (...list: number[]) => list.map(id => ({ id }));
+
+        beforeEach(() => {
+            live = new Set();
+            tried = [];
+            errors = [];
+            spy = jest.spyOn(console, 'error').mockImplementation((...args: any[]) => { errors.push(args.map(String).join(' ')); });
+        });
+        afterEach(() => { spy.mockRestore(); });
+
+        const frame = (child: Component) => { const f = new Frame(); f.controls.add(child); return f as Component; };
+        const branch = (child: Component) => {
+            const owner = fragment();
+            owner.bindings.ternary(() => true, (f: Frame) => f.navigate(child), () => null);
+            return owner;
+        };
+
+        test.each([
+            ['the row itself', 1, 1, (c: Component) => c],
+            ['the row itself', 4, 2, (c: Component) => c],
+            ['a fragment in the row', 1, 1, (c: Component) => fragment(c)],
+            ['a fragment in the row', 4, 2, (c: Component) => fragment(c)],
+            ['a fragment in a fragment in the row', 1, 1, (c: Component) => fragment(fragment(c))],
+            ['a frame in the row', 1, 1, frame],
+            ['a branch in the row', 1, 1, branch],
+        ])('is removed whole and comes back whole in its place: a child of %s, x-chunk %i, row %i', async (_where, chunk, bad, wrap) => {
+            const cells = (...list: number[]) => list.flatMap(n => ['a' + n, 'b' + n, 'c' + n]);
+            const others = [1, 2, 3].filter(n => n !== bad);
+            const row = (state: State) => (o: { id: number }) => fragment(cell(state, 'a' + o.id), wrap(cell(state, 'b' + o.id)), cell(state, 'c' + o.id));
+            const state = reactive({ items: ids(1, 2, 3), bad: ['b' + bad] });
+            const el = await settled(mountRows(chunk, state, row(state)), 'c3');
+            await until(() => codes().length > 0 && texts(el).length === 6);
+            expect(texts(el)).toEqual(cells(...others));
+            expect(codes()).toEqual(['MJX130']);
+            await until(() => live.size === 6);
+            const kept = [...el.querySelectorAll('li')];
+            const plain = reactive({ items: ids(1, 2, 3), bad: ['b' + bad] });
+            const same = await settled(mountRows(0, plain, row(plain)), 'c3');
+            expect(el.innerHTML).toBe(same.innerHTML);
+            state.bad = plain.bad = [];
+            state.items.push({ id: 4 });
+            plain.items.push({ id: 4 });
+            await settled({ element: same } as any, 'c4');
+            await until(() => texts(el).length === 12);
+            expect(texts(el)).toEqual(cells(1, 2, 3, 4));
+            expect([...el.querySelectorAll('li')].filter(li => kept.includes(li))).toEqual(kept);
+            expect(el.innerHTML).toBe(same.innerHTML);
+            expect(codes().filter(code => code === 'MJX130')).toEqual(['MJX130']);
+        });
+
+        test('its other waiting children are not built, also while the row is still being disposed', async () => {
+            const state = reactive({ items: ids(1, 2), bad: ['b1', 'c1'] });
+            let leave = () => { };
+            const el = await settled(mountRows(1, state, (o) => {
+                const head = cell(state, 'a' + o.id);
+                if (state.bad.length && o.id === 1) {
+                    const dispose = head.disposeAsync;
+                    head.disposeAsync = async (...args: any[]) => { await new Promise<void>(r => { leave = r; }); return (dispose as any).apply(head, args); };
+                }
+                const row = fragment(head, cell(state, 'b' + o.id), cell(state, 'c' + o.id));
+                row.bindings.list(() => ['x', 'y'], (name: string) => fragment(cell(state, o.id + name + 1), cell(state, o.id + name + 2)));
+                row.controls.add(cell(state, 'd' + o.id));
+                return row;
+            }), 'd2');
+            await until(() => codes().length > 0);
+            state.bad = [];
+            state.items.push({ id: 3 });
+            await until(() => texts(el).includes('d3') && tried.includes('d1'));
+            expect(tried.filter(text => text === 'b1')).toEqual(['b1', 'b1']);
+            expect(tried.filter(text => ['c1', '1x1', '1x2', 'd1'].includes(text))).toEqual(['c1', '1x1', '1x2', 'd1']);
+            expect(codes()).toEqual(['MJX130']);
+            leave();
+            await until(() => texts(el).length === 24);
+            expect(texts(el)).toEqual([1, 2, 3].flatMap(n => ['a' + n, 'b' + n, 'c' + n, n + 'x1', n + 'x2', n + 'y1', n + 'y2', 'd' + n]));
+        });
+
+        test('a waiting child taken out of the row that failed is built in its new place', async () => {
+            const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+            const rows: Component[] = [];
+            let waiting: Component | undefined;
+            spy.mockImplementation((...args: any[]) => {
+                errors.push(args.map(String).join(' '));
+                rows[1].controls.add(waiting!);
+            });
+            const ul = mountRows(1, state, (o) => {
+                const head = cell(state, 'a' + o.id);
+                if (o.id === 1) head.disposeAsync = () => new Promise<void>(() => { });
+                const last = cell(state, 'c' + o.id);
+                waiting ??= last;
+                rows.push(fragment(head, cell(state, 'b' + o.id), last));
+                return rows[rows.length - 1];
+            });
+            const el = await settled(ul, 'c1');
+            expect(texts(el)).toEqual(['a2', 'b2', 'c2', 'c1']);
+            expect(codes()).toEqual(['MJX130']);
+        });
+
+        test.each([
+            ['the waiting child', (row: Component) => row.controls.items[2]],
+            ['a fragment that holds it', (row: Component) => row.controls.items[1]],
+        ])('a complete row that takes over %s stays when the child throws there', async (what, pick) => {
+            const held = what !== 'the waiting child';
+            const state = reactive({ items: ids(1, 2), bad: ['c2'] });
+            const rows: Component[] = [];
+            const ul = mountRows(4, state, (o) => {
+                const last = cell(state, 'c' + o.id);
+                rows.push(held ? fragment(cell(state, 'a' + o.id), fragment(cell(state, 'b' + o.id), last)) : fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id), last));
+                return rows[rows.length - 1];
+            });
+            const el = ul.element as HTMLUListElement;
+            expect(texts(el)).toEqual(['a1', 'b1', 'c1', 'a2']);
+            rows[0].controls.add(pick(rows[1]));
+            await until(() => codes().length > 0 && texts(el).length === 5);
+            expect(texts(el)).toEqual(held ? ['a1', 'b1', 'c1', 'b2', 'a2'] : ['a1', 'b1', 'c1', 'a2', 'b2']);
+            expect(codes()).toEqual(['MJX130']);
+            expect(rows.map(row => row.isDisposed)).toEqual([false, false]);
+        });
+
+        test.each([['b1', 1], ['c1', 2]])('the row is removed whole when the application lets waiting %s go in the turn that made it', async (bad, at) => {
+            const state = reactive({ items: ids(1, 2), bad: [bad] });
+            const rows: Component[] = [];
+            const ul = mountRows(1, state, (o) => {
+                rows.push(fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id), cell(state, 'c' + o.id)));
+                return rows[rows.length - 1];
+            });
+            rows[0].controls.items[at].isWait = false;
+            const el = await settled(ul, 'c2');
+            await until(() => codes().length > 0);
+            expect(texts(el)).toEqual(['a2', 'b2', 'c2']);
+            state.bad = [];
+            state.items.push({ id: 3 });
+            await until(() => texts(el).length === 9);
+            expect(texts(el)).toEqual([1, 2, 3].flatMap(n => ['a' + n, 'b' + n, 'c' + n]));
+            expect(codes()).toEqual(['MJX130']);
+        });
+
+        test('a row that throws while it takes its place leaves no trace behind', async () => {
+            const state = reactive({ items: ids(1, 2, 3, 4), bad: ['b2', 'b3'] });
+            const row = (o: { id: number }) => fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id));
+            const el = await settled(mountRows(1, state, row), 'b4');
+            await until(() => texts(el).length === 4);
+            const traces = () => [...el.childNodes].filter(n => n.nodeType === Node.COMMENT_NODE && n.textContent === 'h').length;
+            expect(texts(el)).toEqual(['a1', 'b1', 'a4', 'b4']);
+            expect(codes()).toEqual(['MJX130', 'MJX130']);
+            expect(traces()).toBe(0);
+            state.bad = [];
+            state.items.push({ id: 5 });
+            await until(() => texts(el).length === 10);
+            expect(texts(el)).toEqual([1, 2, 3, 4, 5].flatMap(n => ['a' + n, 'b' + n]));
+            expect(traces()).toBe(0);
+            state.items.length = 0;
+            await until(() => texts(el).length === 0);
+            expect(traces()).toBe(0);
+        });
+
+        test('takes only the inner row with it when the list is inside a fragment row', async () => {
+            const state = reactive({ items: ids(1, 2), bad: ['1y2'] });
+            const inner = reactive({ items: ['x', 'y', 'z'] });
+            const el = await settled(mountRows(4, state, (o) => {
+                const row = fragment(cell(state, 'head' + o.id));
+                row.bindings.list(() => inner.items, (name: string) => fragment(cell(state, o.id + name + 1), cell(state, o.id + name + 2)));
+                return row;
+            }), '2z2');
+            expect(texts(el)).toEqual(['head1', '1x1', '1x2', '1z1', '1z2', 'head2', '2x1', '2x2', '2y1', '2y2', '2z1', '2z2']);
+            expect(codes()).toEqual(['MJX130']);
+            state.bad = [];
+            inner.items.push('w');
+            await until(() => texts(el).length === 18);
+            expect(texts(el)).toEqual([1, 2].flatMap(n => ['head' + n, ...['x', 'y', 'z', 'w'].flatMap(name => [n + name + 1, n + name + 2])]));
+            expect(tried.filter(t => t.startsWith('head'))).toEqual(['head1', 'head2']);
+        });
+
+        test('stays as it is when the application made the row', async () => {
+            const state = reactive({ items: ids(0, 1, 2), bad: ['b0'] });
+            const rows = [0, 1, 2].map(n => fragment(cell(state, 'a' + n), cell(state, 'b' + n), cell(state, 'c' + n)));
+            new Component('div').controls.add(...rows);
+            const el = await settled(mountRows(1, state, (o) => rows[o.id]), 'c0');
+            expect(texts(el)).toEqual(['a0', 'c0', 'a1', 'b1', 'c1', 'a2', 'b2', 'c2']);
+            expect(codes()).toEqual(['MJX130']);
+            expect(rows.map(r => r.isDisposed)).toEqual([false, false, false]);
+            expect(live.size).toBe(9);
+        });
+
+        test.each([
+            ['a child of the row', (...children: Component[]) => children],
+            ['a child of a fragment in the row', (...children: Component[]) => [fragment(...children)]],
+        ])('a row with an element of its own keeps it and the other children: %s', async (_where, wrap) => {
+            const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+            const el = await settled(mountRows(0, state, (o) => {
+                const li = new Component('li', { 'x-chunk': 1 });
+                li.controls.add(...wrap(cell(state, 'a' + o.id, 'b'), cell(state, 'b' + o.id, 'b'), cell(state, 'c' + o.id, 'b')));
+                return li;
+            }), 'a2b2c2');
+            expect(texts(el)).toEqual(['a1c1', 'a2b2c2']);
+            expect(codes()).toEqual(['MJX130']);
+            state.bad = [];
+            state.items.push({ id: 3 });
+            await settled({ element: el } as any, 'a3b3c3');
+            expect(texts(el)).toEqual(['a1c1', 'a2b2c2', 'a3b3c3']);
+        });
+
+        test('a row that is already complete keeps its content when a child added later throws', async () => {
+            const state = reactive({ items: ids(1, 2), bad: ['late2'] });
+            const rows: Component[] = [];
+            const el = await settled(mountRows(1, state, (o) => {
+                const row = fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id));
+                rows.push(row);
+                return row;
+            }), 'b2');
+            rows[0].controls.add(cell(state, 'late1'), cell(state, 'late2'), cell(state, 'late3'));
+            await settled({ element: el } as any, 'late3');
+            expect(texts(el)).toEqual(['a1', 'b1', 'late1', 'late3', 'a2', 'b2']);
+            expect(codes()).toEqual(['MJX130']);
+            expect(rows[0].isDisposed).toBe(false);
+        });
+
+        describe('its other waiting children', () => {
+            let reported: any[];
+            let onReport: (() => void) | undefined;
+            let off: () => void;
+            const failures = () => reported.map(e => [e.code, e.cause?.message]);
+
+            beforeEach(() => {
+                reported = [];
+                onReport = undefined;
+                off = errorHandler.addListener((e: any) => { reported.push(e); onReport?.(); });
+            });
+            afterEach(() => { off(); });
+
+            const rowsWithSlowDispose = (state: State, made: (last: Component) => void = () => { }) => {
+                const rows: Component[] = [];
+                const render = (o: { id: number }) => {
+                    const head = cell(state, 'a' + o.id);
+                    if (o.id === 1) head.disposeAsync = () => new Promise<void>(() => { });
+                    const last = cell(state, 'c' + o.id);
+                    if (o.id === 1) made(last);
+                    rows.push(fragment(head, cell(state, 'b' + o.id), last));
+                    return rows[rows.length - 1];
+                };
+                return { rows, render };
+            };
+
+            test('one that the application takes out and puts on wait itself is not let in by its old turn', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+                let waiting!: Component;
+                const { rows, render } = rowsWithSlowDispose(state, last => { waiting = last; });
+                onReport = () => { onReport = undefined; waiting.isWait = true; rows[1].controls.add(waiting); };
+                const el = mountRows(1, state, render).element as HTMLElement;
+                await until(() => texts(el).includes('c2'));
+                await until(() => reported.length === 1);
+                expect(tried).not.toContain('c1');
+                expect(waiting.isWait).toBe(true);
+                expect(texts(el)).toEqual(['a2', 'b2', 'c2']);
+                waiting.isWait = false;
+                await until(() => texts(el).includes('c1'));
+                expect(texts(el)).toEqual(['a2', 'b2', 'c2', 'c1']);
+            });
+
+            test('one that the application had put on wait from the start keeps waiting where it is moved', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+                let waiting!: Component;
+                const { rows, render } = rowsWithSlowDispose(state, last => { waiting = last; last.isWait = true; });
+                onReport = () => { onReport = undefined; rows[1].controls.add(waiting); };
+                const el = mountRows(1, state, render).element as HTMLElement;
+                await until(() => texts(el).includes('c2') && reported.length === 1);
+                expect(waiting.isWait).toBe(true);
+                expect(tried).not.toContain('c1');
+                expect(texts(el)).toEqual(['a2', 'b2', 'c2']);
+            });
+
+            test('a child that failed in another row does not take its first row with it when it returns there', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['c1'] });
+                const rows: Component[] = [];
+                const el = mountRows(4, state, (o) => {
+                    rows.push(o.id === 1
+                        ? fragment(cell(state, 'a1'), cell(state, 'b1'), cell(state, 'x1'), cell(state, 'y1'), cell(state, 'c1'))
+                        : fragment(cell(state, 'a2'), cell(state, 'b2')));
+                    return rows[rows.length - 1];
+                }).element as HTMLElement;
+                const child = rows[0].controls.items[4];
+                rows[1].controls.add(child);
+                await until(() => reported.length === 1 && texts(el).includes('b2'));
+                expect(texts(el)).toEqual(['a1', 'b1', 'x1', 'y1', 'a2', 'b2']);
+                const filler = Array.from({ length: 4 }, (_, i) => cell(state, 'f' + i));
+                rows[0].controls.add(...filler, child);
+                await until(() => reported.length === 2);
+                expect(failures()).toEqual([['MJX130', 'cell c1'], ['MJX130', 'cell c1']]);
+                expect(rows[0].isDisposed).toBe(false);
+                expect(texts(el)).toEqual(['a1', 'b1', 'x1', 'y1', 'f0', 'f1', 'f2', 'f3', 'a2', 'b2']);
+            });
+
+            test('a child the application let in and hid before its turn stays hidden', async () => {
+                const state = reactive({ items: ids(1, 2), bad: [] });
+                const rows: Component[] = [];
+                const el = mountRows(1, state, (o) => {
+                    rows.push(fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id), cell(state, 'c' + o.id)));
+                    return rows[rows.length - 1];
+                }).element as HTMLElement;
+                await Promise.resolve();
+                await Promise.resolve();
+                const child = rows[0].controls.items[1];
+                child.isWait = false;
+                expect(texts(el)).toEqual(['a1', 'b1']);
+                child.motif.hide();
+                await until(() => texts(el).length === 5);
+                expect(child.isVisible).toBe(false);
+                expect(texts(el)).toEqual(['a1', 'c1', 'a2', 'b2', 'c2']);
+            });
+
+            test('a child put on wait after its turn passed keeps waiting when the row fails and it is moved', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+                const rows: Component[] = [];
+                let child!: Component;
+                onReport = () => { onReport = undefined; rows[1].controls.add(child); };
+                const el = mountRows(1, state, (o) => {
+                    const head = cell(state, 'a' + o.id);
+                    if (o.id === 1) head.disposeAsync = () => new Promise<void>(() => { });
+                    const between = cell(state, 'd' + o.id);
+                    const view = between.view!;
+                    if (o.id === 1) between.view = function (this: any) { child.isWait = true; return view.call(this); } as any;
+                    const moved = cell(state, 'c' + o.id);
+                    if (o.id === 1) child = moved;
+                    rows.push(fragment(head, moved, between, cell(state, 'b' + o.id)));
+                    return rows[rows.length - 1];
+                }).element as HTMLElement;
+                await Promise.resolve();
+                await Promise.resolve();
+                child.isWait = false;
+                await until(() => texts(el).includes('b2') && reported.length === 1);
+                expect(tried.indexOf('d1')).toBeGreaterThan(-1);
+                expect(child.isWait).toBe(true);
+            });
+
+            test('children waiting in an element of the row that the application let in are not built after the row failed', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+                let box!: Component;
+                const never = () => new Promise<void>(() => { });
+                const el = mountRows(1, state, (o) => {
+                    if (o.id !== 1) return fragment(cell(state, 'a2'), cell(state, 'b2'));
+                    const head = cell(state, 'a1');
+                    box = new Component('div', { 'x-chunk': 1 } as any);
+                    box.controls.add(cell(state, 'x1'), cell(state, 'x2'), cell(state, 'x3'));
+                    head.disposeAsync = box.disposeAsync = never;
+                    return fragment(head, cell(state, 'b1'), box);
+                }).element as HTMLElement;
+                await Promise.resolve();
+                await Promise.resolve();
+                box.isWait = false;
+                expect(tried).toEqual(['a1', 'x1']);
+                await until(() => texts(el).includes('b2') && reported.length === 1);
+                await settled(mountRows(1, reactive({ items: ids(8, 9), bad: [] }), (o) => cell(state, 'p' + o.id)), 'p9');
+                expect(tried.filter(t => t.startsWith('x'))).toEqual(['x1', 'x2']);
+            });
+
+            test('the error of the row is reported, not the one its disposal throws', async () => {
+                const state = reactive({ items: ids(1, 2), bad: ['b1'] });
+                const el = mountRows(1, state, (o) => {
+                    const row = fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id));
+                    const dispose = row.dispose;
+                    row.dispose = function (this: Component, ...args: any[]) { const done = (dispose as any).apply(this, args); if (o.id === 1) throw new Error('dispose'); return done; } as any;
+                    return row;
+                }).element as HTMLElement;
+                await until(() => texts(el).includes('b2') && reported.length > 0);
+                expect(failures()).toEqual([['MJX130', 'cell b1']]);
+                expect(texts(el)).toEqual(['a2', 'b2']);
+            });
+
+            test('a row that failed and is then taken out of the list leaves nothing behind', async () => {
+                const state = reactive({ items: ids(1, 2, 3), bad: ['b2'] });
+                const ul = mountRows(1, state, (o) => fragment(cell(state, 'a' + o.id), cell(state, 'b' + o.id)));
+                const el = ul.element as HTMLElement;
+                await until(() => texts(el).includes('b3') && reported.length === 1);
+                state.items.splice(1, 1);
+                await until(() => texts(el).length === 4);
+                const plain = reactive({ items: ids(1, 3), bad: [] });
+                const other = mountRows(0, plain, (o) => fragment(cell(plain, 'a' + o.id), cell(plain, 'b' + o.id)));
+                expect(el.innerHTML).toBe((other.element as HTMLElement).innerHTML);
+                expect(tried.filter(t => t === 'b2')).toEqual(['b2']);
+                expect(reported).toHaveLength(1);
+            });
         });
     });
 

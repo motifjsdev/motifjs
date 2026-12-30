@@ -74,6 +74,91 @@ describe('a component with a member of its own called _rows is built like any ot
     });
 });
 
+describe.each(['_materialize', '_slice', '_sliceFailed'])('a component with a member of its own called %s is built like any other', (name) => {
+    const waitFor = async (done: () => boolean, ms = 3000) => {
+        const start = Date.now();
+        while (!done()) {
+            if (Date.now() - start > ms) throw new Error('timeout');
+            await new Promise(r => setTimeout(r, 5));
+        }
+    };
+    const own = ['own'];
+    const kinds: Record<string, (row: any) => void> = {
+        method: row => { Object.defineProperty(Object.getPrototypeOf(row), name, { value() { return own; }, writable: true, configurable: true }); },
+        field: row => { row[name] = own; },
+        getter: row => { Object.defineProperty(Object.getPrototypeOf(row), name, { get: () => own, configurable: true }); },
+    };
+    let made: any[];
+    let bad: number[];
+    let ids: number[];
+
+    const line = (kind: string) => {
+        class Line extends Component {
+            constructor(public id: number) {
+                super('li');
+                kinds[kind](this);
+                made.push(this);
+                ids.push(id);
+            }
+            view(): any {
+                if (bad.includes(this.id)) throw new Error('line ' + this.id);
+                return new Component(document.createTextNode('line ' + this.id) as any);
+            }
+        }
+        return (item: any) => new Line(item.id ?? item) as Component;
+    };
+    const place = (list: Component) => {
+        const host = new Component(document.body.appendChild(document.createElement('div')));
+        host.build();
+        host.controls.add(list);
+        return list.element as HTMLElement;
+    };
+    const texts = (el: HTMLElement) => Array.from(el.querySelectorAll('li')).map(li => li.textContent);
+    const expectOwn = () => { for (const row of made) if (!row.isDisposed) expect(typeof row[name] === 'function' ? row[name]() : row[name]).toBe(own); };
+
+    beforeEach(() => { made = []; ids = []; bad = []; });
+
+    test.each(['method', 'field', 'getter'])('a %s, among the children of an x-chunk element', async (kind) => {
+        const ul = new Component('ul', { 'x-chunk': 1 } as any);
+        const el = place(ul);
+        ul.controls.add(...[1, 2, 3].map(line(kind)));
+        await waitFor(() => texts(el).length === 3);
+        expect(texts(el)).toEqual(['line 1', 'line 2', 'line 3']);
+        expectOwn();
+        expect(reported).toEqual([]);
+    });
+
+    test.each([
+        ['method', 'x-chunk', 1], ['field', 'x-chunk', 1], ['getter', 'x-chunk', 1],
+        ['method', 'plain', 0], ['field', 'plain', 0], ['getter', 'plain', 0],
+    ])('a %s, in the rows of a list, %s: built rows are kept and a bad one is tried again', async (kind, _list, chunk) => {
+        const spy = jest.spyOn(console, 'error').mockImplementation(() => { });
+        const lists = [{ items: [1, 2, 3].map(id => ({ id })), next: { id: 4 } }, { items: [1, 2, 3], next: 4 }];
+        for (const { items, next } of lists) {
+            made = [];
+            ids = [];
+            bad = [3];
+            reported.length = 0;
+            const state = reactive({ items: items as any[] });
+            const ul = new Component('ul', { 'x-chunk': chunk } as any);
+            ul.bindings.list(() => state.items, line(kind));
+            const el = place(ul);
+            await waitFor(() => texts(el).length === 2 && reported.length === 1);
+            const before = Array.from(el.querySelectorAll('li'));
+            expect(reported.map(e => [e.code, e.cause?.message])).toEqual([[chunk ? 'MJX130' : 'MJX213', 'line 3']]);
+            bad = [];
+            state.items.push(next);
+            await waitFor(() => texts(el).length >= 4);
+            expect(texts(el)).toEqual(['line 1', 'line 2', 'line 3', 'line 4']);
+            expect(Array.from(el.querySelectorAll('li')).slice(0, 2)).toEqual(before);
+            expect(ids).toEqual([1, 2, 3, 3, 4]);
+            expectOwn();
+            expect(reported).toHaveLength(1);
+        }
+        spy.mockRestore();
+    });
+});
+
 describe('MJX128 reports a class member that hides a ComponentBase member', () => {
     test('build() without super.build: the component would stay empty', () => {
         class EmptyCard extends Component { constructor() { super('div'); } build() { } }

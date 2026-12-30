@@ -1,5 +1,5 @@
 import type { ComponentBase } from "./componentBase";
-import { listOf } from "./componentBase";
+import { F_BUILDING, F_ROW_SLOT, F_SLICED, F_WAIT, hasFlag, listOf, setFlag } from "./componentBase";
 import { reportError } from "../common/diagnostics";
 
 type HostState = { turn: number; used: number };
@@ -13,6 +13,7 @@ const FRAME_TARGET = 50;
 
 const states = new WeakMap<ComponentBase, HostState>();
 const queues = new Map<ComponentBase, HostQueue>();
+const slicedRows = new WeakMap<ComponentBase, ComponentBase>();
 const now: () => number = typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? () => performance.now()
     : () => Date.now();
@@ -76,8 +77,38 @@ export function sliceWanted(host: ComponentBase, c: ComponentBase): boolean {
     return true;
 }
 
+function findRow(c: ComponentBase): ComponentBase | null {
+    let row = c;
+    while (row.parent) {
+        if (listOf(row.parent)) return row;
+        if ((row.parent.element as Node | null)?.nodeType !== Node.COMMENT_NODE) return null;
+        row = row.parent;
+    }
+    return null;
+}
+
+function unslice(c: ComponentBase): ComponentBase | undefined {
+    setFlag(c, F_SLICED, false);
+    const row = slicedRows.get(c);
+    if (row) slicedRows.delete(c);
+    return row;
+}
+
+export function sliceCancel(c: ComponentBase): void {
+    const items: ComponentBase[] = (c as any)._controls?.items ?? [];
+    for (const child of items) {
+        if (hasFlag(child, F_SLICED)) {
+            unslice(child);
+            setFlag(child, F_WAIT, false);
+        }
+        sliceCancel(child);
+    }
+}
+
 export function sliceDefer(c: ComponentBase, host: ComponentBase): void {
-    (c as any)._slice = true;
+    setFlag(c, F_SLICED, true);
+    const row = findRow(c);
+    if (row && row !== c && hasFlag(row, F_BUILDING)) slicedRows.set(c, row);
     if (!c.isWait) c.isWait = true;
     let q = queues.get(host);
     if (q === undefined) queues.set(host, q = { items: [], head: 0 });
@@ -103,22 +134,22 @@ function schedulePump(): void {
     nextFrame(pump);
 }
 
-function releaseChild(c: ComponentBase): void {
+function releaseChild(c: ComponentBase, madeIn: ComponentBase | undefined): void {
     try {
         c.isWait = false;
     } catch (error) {
-        if (c.parent) listOf(c.parent)?._rowFailed(c);
+        const row = findRow(c);
+        if (row && (row === c || row === madeIn)) listOf(row.parent)?._rowFailed(row);
         throw error;
     }
 }
 
 function release(c: ComponentBase, host: ComponentBase): void {
-    (c as any)._slice = false;
+    const madeIn = unslice(c);
     releasing = host;
     try {
-        const materialize = (c as any)._materialize;
-        if (typeof materialize === 'function') materialize.call(c);
-        else releaseChild(c);
+        if (hasFlag(c, F_ROW_SLOT)) (c as any)._materialize();
+        else releaseChild(c, madeIn);
     } catch (error) {
         reportError('MJX130', error);
     } finally {
@@ -132,9 +163,9 @@ function releaseNext(entry: HostTurn): boolean {
         const c = q.items[q.head]!;
         q.items[q.head++] = undefined;
         queued--;
-        if (c.isDisposed || !(c as any)._slice) continue;
+        if (c.isDisposed || !hasFlag(c, F_SLICED)) continue;
         if (!c.isWait) {
-            (c as any)._slice = false;
+            unslice(c);
             continue;
         }
         release(c, entry.host);

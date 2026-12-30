@@ -5,9 +5,9 @@ import { effect, untracked } from "../store/reactivity-core";
 import { effectOwner } from "../devtools/reactivity";
 import { getRaw } from "../store/common";
 import { motifError, reportError, reportWarning } from "../common/diagnostics";
-import { isListAdopted, noteListAdopted, noteListContainer } from "../component/componentBase";
+import { F_ROW_FAILED, F_ROW_SLOT, hasFlag, isListAdopted, noteListAdopted, noteListContainer, setFlag } from "../component/componentBase";
 import { findAppendableComponent } from "../common/functions";
-import { sliceRemaining, sliceDefer } from "../component/slices";
+import { sliceRemaining, sliceDefer, sliceCancel } from "../component/slices";
 import { dom } from "../core/dom";
 import { IBaseBinding } from "./IBaseBinding";
 
@@ -33,7 +33,9 @@ function sliceSlot(list: ListBinding, item: any, raw: object | null, occurrence:
             }
         };
     }
-    return new SliceRow(list, item, raw, occurrence, at);
+    const slot = new SliceRow(list, item, raw, occurrence, at);
+    setFlag(slot, F_ROW_SLOT, true);
+    return slot;
 }
 
 export class ListBinding implements IBaseBinding {
@@ -126,7 +128,7 @@ export class ListBinding implements IBaseBinding {
                 failures.push({ index: idx, error });
                 const failed = sliceSlot(this, item, raw, occurrence, idx);
                 try { (failed as any)._base.itemRef = item; } catch { }
-                (failed as any)._sliceFailed = true;
+                setFlag(failed, F_ROW_FAILED, true);
                 return failed;
             }
         }
@@ -145,7 +147,7 @@ export class ListBinding implements IBaseBinding {
         try {
             row = this._render(slot.item, index >= 0 ? index : Math.max(0, at));
         } catch (error) {
-            (slot as any)._sliceFailed = true;
+            setFlag(slot, F_ROW_FAILED, true);
             throw error;
         }
         if (index >= 0) this._rendered[index] = row;
@@ -163,14 +165,17 @@ export class ListBinding implements IBaseBinding {
         try {
             this.container.controls._swap(slot, row, at);
         } catch (error) {
+            const trace: Node | undefined = isListAdopted(row) ? undefined : rowOptions?.placeholder;
             this._rowFailed(row);
+            trace?.parentNode?.removeChild(trace);
             throw error;
         }
     }
 
     _rowFailed(row: ComponentBase): void {
         if (isListAdopted(row)) return;
-        (row as any)._sliceFailed = true;
+        setFlag(row, F_ROW_FAILED, true);
+        sliceCancel(row);
         try { row.dispose(); } catch { }
     }
 
@@ -248,7 +253,7 @@ export class ListBinding implements IBaseBinding {
             const claimed = new Set<ComponentBase>();
             const positionalReuse = new Map<number, ComponentBase>();
             const isReusable = (c: ComponentBase | undefined): c is ComponentBase =>
-                !!c && !c.isDisposed && !claimed.has(c) && !isListAdopted(c) && !(c as any)._sliceFailed;
+                !!c && !c.isDisposed && !claimed.has(c) && !isListAdopted(c) && !hasFlag(c, F_ROW_FAILED);
 
             const shared = Math.min(items.length, prevItems.length);
             for (let i = 0; i < shared; i++) {
@@ -287,7 +292,7 @@ export class ListBinding implements IBaseBinding {
                         this._identityMap.set(raw, list);
                     }
                     const existing = list[occurrence];
-                    if (existing && !existing.isDisposed && !(existing as any)._sliceFailed) {
+                    if (existing && !existing.isDisposed && !hasFlag(existing, F_ROW_FAILED)) {
                         component = existing;
                     } else {
                         component = this._make(item, idx, raw, occurrence, host, budget, failures);

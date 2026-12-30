@@ -50,15 +50,18 @@ const F_CONFIGURED = 8;
 const F_PAINTING = 16;
 const F_PAINTED = 32;
 const F_HIDDEN = 64;
-const F_WAIT = 128;
+export const F_WAIT = 128;
 const F_POSTCONFIG = 256;
 const F_PREBOUND = 512;
 const F_DISPOSED_FIRED = 1024;
-const F_BUILDING = 2048;
+export const F_BUILDING = 2048;
 const F_LIST_SEEN = 4096;
 const F_LIST_ADOPTED = 8192;
 const F_EXTERNAL = 16384;
 const F_LIST_CONTAINER = 32768;
+export const F_SLICED = 65536;
+export const F_ROW_SLOT = 131072;
+export const F_ROW_FAILED = 262144;
 
 function optionsOf(c: any): any {
         return c?._motif?.options;
@@ -1580,6 +1583,14 @@ export function noteListContainer(c: any, list: ListBinding): void {
 
 export function listOf(c: any): ListBinding | undefined {
         return (c._flags & F_LIST_CONTAINER) !== 0 ? listContainers.get(c) : undefined;
+}
+
+export function hasFlag(c: any, flag: number): boolean {
+        return (c._flags & flag) !== 0;
+}
+
+export function setFlag(c: any, flag: number, value: boolean): void {
+        c._flags = value ? c._flags | flag : c._flags & ~flag;
 }
 
 function createBaseCtx(owner: ComponentBase): BaseCtx {
