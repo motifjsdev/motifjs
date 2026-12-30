@@ -498,16 +498,14 @@ export class BindingCollection implements IBindingCollection {
         const frame = makeFrame();
         /* @DEV-ONLY */ frameCreated(frame, 'Switch');
         this._component.controls.add(frame);
-        var currentValue: any;
-        var hasValue = false;
+        var currentKey: string | undefined;
         var defaultRunned = false;
         this._keepEffect(() => {
             /* @DEV-ONLY */ effectOwner(this._component, 'switch');
             const ef = effect(discriminatorFn, (value) => {
-                if (hasValue && currentValue == value) return;
-                hasValue = true;
-                currentValue = value;
                 const caseKey = String(value);
+                if (currentKey === caseKey) return;
+                currentKey = caseKey;
                 if (Object.prototype.hasOwnProperty.call(cases, caseKey)) {
                     cases[caseKey](frame);
                     defaultRunned = false;
