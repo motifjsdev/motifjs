@@ -5,7 +5,7 @@ import { effect, untracked } from "../store/reactivity-core";
 import { effectOwner } from "../devtools/reactivity";
 import { getRaw } from "../store/common";
 import { motifError, reportError, reportWarning } from "../common/diagnostics";
-import { isListAdopted, noteListAdopted } from "../component/componentBase";
+import { isListAdopted, noteListAdopted, noteListContainer } from "../component/componentBase";
 import { findAppendableComponent } from "../common/functions";
 import { sliceRemaining, sliceDefer } from "../component/slices";
 import { dom } from "../core/dom";
@@ -16,7 +16,7 @@ export interface ListBindingOptions {
     reuse?: boolean;
 }
 
-type RowFailure = { index: number; error: unknown };
+type RowFailure = { index: number; error: unknown; row?: ComponentBase };
 
 type SliceSlot = ComponentBase & { item: any; raw: object | null; occurrence: number; at: number };
 
@@ -49,10 +49,13 @@ export class ListBinding implements IBaseBinding {
     private _rendered: ComponentBase[] = [];
     private _identityMap = new WeakMap<object, ComponentBase[]>();
     private container: ComponentBase = makeFragment();
+    private _held: RowFailure[] | null = null;
+    private _unbuilt: RowFailure[] | null = null;
     constructor(private component: ComponentBase,
         private itemsFn: () => any[] | Iterable<any>,
         private renderFn: (item: any, index: number) => ComponentBase,
         private options?: ListBindingOptions) {
+        noteListContainer(this.container, this);
         this.component.controls.add(this.container);
 
     }
@@ -158,6 +161,12 @@ export class ListBinding implements IBaseBinding {
             slotOptions.placeholder = undefined;
         }
         this.container.controls._swap(slot, row, at);
+    }
+
+    _rowFailed(row: ComponentBase): void {
+        if (isListAdopted(row)) return;
+        (row as any)._sliceFailed = true;
+        try { row.dispose(); } catch { }
     }
 
     private _render(item: any, idx: number): ComponentBase {
@@ -320,15 +329,47 @@ export class ListBinding implements IBaseBinding {
                 }
             });
 
-            untracked(() => this._syncContainer(newComponents, failures));
+            untracked(() => {
+                this._syncContainer(newComponents, failures);
+                for (const { row } of failures) {
+                    if (row) this._rowFailed(row);
+                }
+            });
 
             this._rendered = newComponents;
             this.olditems = items === source ? source.slice() : items;
-            if (failures.length > 0) untracked(() => reportError('MJX213', failures[0].error, failures[0].index, failures.length - 1));
+            this._held = null;
+            if (this.container.isBuilt) this._reportFailures(failures);
+            else if (failures.length > 0) this._held = failures;
             return count;
         };
         /* @DEV-ONLY */ effectOwner(this.component, 'list');
         this._effectCleanup = effect(() => update());
+    }
+
+    private _reportFailures(failures: RowFailure[]) {
+        if (failures.length === 0) return;
+        const first = failures.reduce((a, b) => b.index < a.index ? b : a);
+        untracked(() => reportError('MJX213', first.error, first.index, failures.length - 1));
+    }
+
+    _buildRow(row: ComponentBase): boolean {
+        try {
+            row.build(false);
+            return true;
+        } catch (error) {
+            this._rowFailed(row);
+            const failures = this._unbuilt ??= [];
+            const from = failures.length > 0 ? failures[failures.length - 1].index + 1 : 0;
+            failures.push({ index: this._rendered.indexOf(row, from), error });
+            return false;
+        }
+    }
+
+    _rowsBuilt(): void {
+        const failures = [...this._held ?? [], ...this._unbuilt ?? []];
+        this._held = this._unbuilt = null;
+        this._reportFailures(failures);
     }
 
     private _addRow(row: ComponentBase, index: number, failures: RowFailure[], at?: number) {
@@ -336,8 +377,7 @@ export class ListBinding implements IBaseBinding {
         try {
             if (at === undefined) controls.add(row); else controls.add(at, row);
         } catch (error) {
-            (row as any)._sliceFailed = true;
-            failures.push({ index, error });
+            failures.push({ index, error, row });
         }
     }
 

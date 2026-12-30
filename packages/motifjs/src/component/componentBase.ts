@@ -11,6 +11,7 @@ import { safeCallSilent, safeCallSilentAsync, safeCall, safeCallAsync } from "..
 import { mainApplication, isApplicationDisposing } from "./componentSlots";
 import { BindingCollection } from "../bindings/BindingCollection";
 import { IBaseBinding } from "../bindings/IBaseBinding";
+import type { ListBinding } from "../bindings/ListBinding";
 import { effect } from "../store/reactivity-core";
 import { ComponentEmiter } from "./ComponentEmiter";
 import { controlAttribute, FORM_ACTION_ATTRS } from "./controlAttribute";
@@ -57,6 +58,7 @@ const F_BUILDING = 2048;
 const F_LIST_SEEN = 4096;
 const F_LIST_ADOPTED = 8192;
 const F_EXTERNAL = 16384;
+const F_LIST_CONTAINER = 32768;
 
 function optionsOf(c: any): any {
         return c?._motif?.options;
@@ -1091,6 +1093,7 @@ function deepCleanup(c: any): void {
                 try { c[key] = undefined; } catch { }
         }
         c._store = null;
+        if ((c._flags & F_LIST_CONTAINER) !== 0) listContainers.delete(c);
         c._flags = F_DISPOSED | F_HIDDEN | F_DISPOSED_FIRED | F_POSTCONFIG | F_PREBOUND;
 }
 
@@ -1568,6 +1571,17 @@ export function isListAdopted(c: any): boolean {
         return (c._flags & F_LIST_ADOPTED) !== 0;
 }
 
+const listContainers = new WeakMap<ComponentBase, ListBinding>();
+
+export function noteListContainer(c: any, list: ListBinding): void {
+        c._flags |= F_LIST_CONTAINER;
+        listContainers.set(c, list);
+}
+
+export function listOf(c: any): ListBinding | undefined {
+        return (c._flags & F_LIST_CONTAINER) !== 0 ? listContainers.get(c) : undefined;
+}
+
 function createBaseCtx(owner: ComponentBase): BaseCtx {
         const base: BaseCtx = Object.create(BASE_PROTO);
         base.owner = owner;
@@ -1950,12 +1964,14 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
                         const kids = childrenOf(this);
                         const hiddenRoot = isFragment && inHiddenFragment(this);
                         const sliceHost = findAppendableComponent(this);
+                        const rows = listOf(this);
                         for (const element of kids.length ? kids.slice() : kids) {
                                 var target = isFragment ? this.motif.options.cache : this.element;
                                 if (!element.isWait && sliceHost && sliceWanted(sliceHost, element)) sliceDefer(element, sliceHost);
                                 if (!element.isWait) {
                                         element.parent = this;
-                                        element.build(false);
+                                        if (rows === undefined) element.build(false);
+                                        else if (!rows._buildRow(element)) continue;
                                 }
                                 if (element.isWait || ((!element.isVisible || hiddenRoot) && (element.element as unknown as Node | null)?.nodeType !== Node.COMMENT_NODE)) {
                                         if (keepsTrace(element)) {
@@ -1987,6 +2003,7 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
                                 }
 
                         }
+                        if (rows !== undefined) rows._rowsBuilt();
 
                         if (this.isDisposed) { return; }
                         if (wantsEnterTransition(this)) {

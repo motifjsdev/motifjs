@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { Component, Frame, errorHandler } from '@motifx/core';
+import { Component, Frame, errorHandler, reactive } from '@motifx/core';
 
 let warn: jest.SpyInstance;
 let unbind: () => void;
@@ -29,6 +29,50 @@ function mount(make: () => Component) {
     try { host.controls.add(make()); } catch { }
     return host;
 }
+
+describe('a component with a member of its own called _rows is built like any other', () => {
+    const text = (value: string) => new Component(document.createTextNode(value) as any);
+    const orders = () => reactive({ items: [{ id: 1 }, { id: 2 }] });
+    const line = (o: { id: number }) => { const li = new Component('li'); li.controls.add(text('order ' + o.id)); return li; };
+
+    class ArrayGrid extends Component {
+        _rows = [{ id: 1 }, { id: 2 }];
+        constructor() { super('div'); }
+        view(): any { return text('rows ' + this._rows.length); }
+    }
+    class MapGrid extends Component {
+        private _rows = new Map([['a', 1]]);
+        constructor() { super('div'); }
+        view(): any { return text('rows ' + this._rows.size); }
+    }
+    class ListGrid extends Component {
+        _rows = orders();
+        constructor() { super('ul'); this.bindings.list(() => this._rows.items, line); }
+    }
+    const NumberGrid = () => {
+        const grid = new Component('div', { onConfig: (s: any) => { s._rows = 3; } } as any);
+        grid.controls.add(text('rows 3'));
+        return grid;
+    };
+
+    test.each([
+        ['a class field holding an array', () => new ArrayGrid(), 'rows 2'],
+        ['a private Map of a class', () => new MapGrid(), 'rows 1'],
+        ['a class field and a list of its own', () => new ListGrid(), 'order 1order 2'],
+        ['a function component that sets it in onConfig', NumberGrid, 'rows 3'],
+    ])('%s', async (_name, make: () => Component, expected) => {
+        const placed = document.body.appendChild(document.createElement('div'));
+        const host = new Component(placed);
+        host.build();
+        host.controls.add(make());
+        const page = new Component('section');
+        page.controls.add(make());
+        host.controls.add(page);
+        expect(placed.textContent).toBe(expected + expected);
+        expect(reported.filter(e => e.code !== 'MJX128')).toEqual([]);
+        await host.dispose();
+    });
+});
 
 describe('MJX128 reports a class member that hides a ComponentBase member', () => {
     test('build() without super.build: the component would stay empty', () => {
