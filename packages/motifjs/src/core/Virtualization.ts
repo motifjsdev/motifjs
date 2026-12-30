@@ -74,7 +74,10 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
     private _occurrenceKeys = new WeakMap<object, object[]>();
 
     private static readonly MAX_EMPTY_PAGES = 30;
+    private static readonly EMPTY_PAGE_WAIT = 100;
+    private static readonly MAX_EMPTY_PAGE_WAIT = 5000;
     private _emptyPages = 0;
+    private _nextPageTimer: ReturnType<typeof setTimeout> | undefined;
     private _isLoadingMore = false;
     private _emptyRendered: boolean = false;
     private _renderPending = false;
@@ -163,6 +166,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
     }
 
     onDisposing() {
+        clearTimeout(this._nextPageTimer);
         this._stopResizeObserver();
         this._stopDataWatch();
         this._clearContent();
@@ -381,6 +385,7 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
 
     private async _loadMore(): Promise<void> {
         if (this._isLoadingMore || !this._state.hasMore || !this._state.isInitialized) return;
+        clearTimeout(this._nextPageTimer);
         const seq = this._loadSeq;
         try {
             this._isLoadingMore = true;
@@ -409,8 +414,19 @@ export class Virtualization<T = any> extends Component<HTMLDivElement, Virtualiz
             this._isLoadingMore = false;
         }
         if (this.isDisposed || seq !== this._loadSeq || this._state.error || !this._wantsMore()) return;
-        if (this._emptyPages < Virtualization.MAX_EMPTY_PAGES) void this._loadMore();
-        else if (this._emptyPages === Virtualization.MAX_EMPTY_PAGES) reportWarning('MJX214', [this._emptyPages]);
+        if (this._emptyPages < Virtualization.MAX_EMPTY_PAGES) {
+            void this._loadMore();
+            return;
+        }
+        if (this._emptyPages === Virtualization.MAX_EMPTY_PAGES) reportWarning('MJX214', [this._emptyPages]);
+        this._loadMoreLater(seq);
+    }
+
+    private _loadMoreLater(seq: number): void {
+        const waits = this._emptyPages - Virtualization.MAX_EMPTY_PAGES + 1;
+        this._nextPageTimer = setTimeout(() => {
+            if (!this.isDisposed && seq === this._loadSeq && this._wantsMore()) void this._loadMore();
+        }, Math.min(waits * Virtualization.EMPTY_PAGE_WAIT, Virtualization.MAX_EMPTY_PAGE_WAIT));
     }
 
     private _wantsMore(): boolean {
