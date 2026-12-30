@@ -26,6 +26,10 @@ export function mainApplication(): Application {
     return componentSlots.application ? componentSlots.application.main : null as any;
 }
 
+export function isApplication(value: any): value is Application {
+    return componentSlots.application !== null && value instanceof componentSlots.application;
+}
+
 export function isApplicationDisposing(): boolean {
     return componentSlots.application ? componentSlots.application._disposingCount > 0 : false;
 }

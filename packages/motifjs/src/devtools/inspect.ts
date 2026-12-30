@@ -237,8 +237,18 @@ function attributesOf(c: any) {
     return list;
 }
 
+function ownProvider(c: any): any {
+    try {
+        const p = c.provider;
+        return isServiceProvider(p) ? p : null;
+    } catch { return null; }
+}
+
 function providerOf(c: any): any {
-    for (let p = c; p; p = p.parent) if (isServiceProvider(p.provider)) return p.provider;
+    for (let p = c; p; p = p.parent) {
+        const own = ownProvider(p);
+        if (own) return own;
+    }
     return null;
 }
 
@@ -362,7 +372,8 @@ export function holdersOf(idOf: (v: object) => number | undefined): Map<number, 
     const providers = new Set<any>();
     const walk = (c: any, path: number[]) => {
         scan(c, field => ({ kind: 'component', path, type: typeOf(c), field }), FRAMEWORK_FIELDS);
-        if (isServiceProvider(c.provider)) providers.add(c.provider);
+        const own = ownProvider(c);
+        if (own) providers.add(own);
         const items: any[] = c._controls?.items ?? [];
         for (let i = 0; i < items.length; i++) walk(items[i], [...path, i]);
     };

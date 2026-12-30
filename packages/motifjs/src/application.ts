@@ -17,7 +17,7 @@ import { configureReactivityLeakMonitor } from "./store/reactivity-core";
 import { MotifError, callReported, formatMotifMessage, motifError, reportError } from "./common/diagnostics";
 import { flushCompilerContractWarnings } from "./common/compilerContract";
 import { isTransitionMode, transitionSettings, TransitionMode } from "./common/transitionRegistry";
-import { ComponentBase, placed } from "./component/componentBase";
+import { ComponentBase, noteRootApplication, placed } from "./component/componentBase";
 import { isDomNode } from "./common/functions";
 import { componentSlots } from "./component/componentSlots";
 import { connectDocument, connectedDocuments, onDocumentConnection } from "./core/documents";
@@ -157,6 +157,7 @@ export class Application {
         this._state = 'running';
         const AppShell = new Component(target);
         this.appShell = AppShell;
+        noteRootApplication(AppShell, this);
         /* @DEV-ONLY */ setTreeRoot(AppShell);
         /* @DEV-ONLY */ setWindowsResolver(() => this.windows._handles());
         /* @DEV-ONLY */ setLayerResolver(() => this._layer);
@@ -197,6 +198,7 @@ export class Application {
         if (this._layer) return this._layer;
         const layer = new Component(document.createElement('div'));
         this._layer = layer;
+        noteRootApplication(layer, this);
         (layer as any).application = this;
         (layer as any).provider = this.provider;
         (layer as any)._reattach = () => this._reattachLayer();

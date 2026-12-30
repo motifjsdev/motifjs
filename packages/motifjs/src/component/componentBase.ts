@@ -8,7 +8,7 @@ import type { Application } from "../application";
 import { canonicalUri, isDomNode, isExactMatch, startsWithPath } from "../common/functions";
 import { reactive } from "../store";
 import { safeCallSilent, safeCallSilentAsync, safeCall, safeCallAsync } from "../common/ErrorHandler";
-import { mainApplication, isApplicationDisposing } from "./componentSlots";
+import { mainApplication, isApplication, isApplicationDisposing } from "./componentSlots";
 import { BindingCollection } from "../bindings/BindingCollection";
 import { IBaseBinding } from "../bindings/IBaseBinding";
 import type { ListBinding } from "../bindings/ListBinding";
@@ -1125,6 +1125,12 @@ function subtreeDisposesSync(c: any, root: boolean): boolean {
         return true;
 }
 
+const rootApplications = new WeakMap<object, Application>();
+
+export function noteRootApplication(c: ComponentBase, app: Application): void {
+        rootApplications.set(c, app);
+}
+
 const teardownApplications = new WeakMap<object, Application>();
 let teardownSeen = false;
 let contextOverridden = false;
@@ -1161,13 +1167,31 @@ function contextApplication(c: any): Application | undefined {
         return contextOverridden || teardownSeen ? applicationOf(c) : mainApplication();
 }
 
+function ownApplication(c: any): Application | null {
+        try {
+                const app = c.application;
+                if (!isApplication(app)) return null;
+                const raw: Application | undefined = (app as any)[RAW_APPLICATION];
+                if (raw === undefined) return app;
+                return raw.state === 'disposing' ? raw : null;
+        } catch { return null; }
+}
+
 function owningApplication(c: any): Application | null {
         for (let p = c; p; p = p.parent) {
-                if (p.application) return p.application;
+                const app = rootApplications.get(p) ?? ownApplication(p);
+                if (app) return app;
                 const recorded = teardownApplications.get(p);
                 if (recorded) return recorded;
         }
         return mainApplication() ?? null;
+}
+
+function ownProvider(c: any): ServiceProvider | null {
+        try {
+                const p = c.provider;
+                return p instanceof ServiceProvider ? p : null;
+        } catch { return null; }
 }
 
 function disposePrefix(c: any, options: IDisposeOptions, asChild: boolean): void {
@@ -2658,8 +2682,8 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
         public get serviceProvider(): ServiceProvider | null {
                 let c: ComponentBase | null = this as unknown as ComponentBase;
                 while (c) {
-                        const p = (c as any).provider;
-                        if (p instanceof ServiceProvider) return p;
+                        const p = ownProvider(c);
+                        if (p) return p;
                         const recorded = teardownApplications.get(c);
                         if (recorded) return recorded.state === 'disposed' ? null : recorded.provider;
                         c = c.parent;
