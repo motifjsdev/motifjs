@@ -34,6 +34,7 @@ export function createDelete(engine: ReactiveEngine) {
             /* @DEV-ONLY */ if (before !== undefined && result) wrote({ target, kind: 'delete', key: p, previous: before.value });
             if (isOwned) {
                 if (Array.isArray(target)) {
+                    trigger(target, p);
                     trigger(target, 'length');
                     trigger(target, ITERATE_KEY);
                     if (isNumericKey(p)) {
