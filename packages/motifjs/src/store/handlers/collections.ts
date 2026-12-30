@@ -37,7 +37,7 @@ function itemsByRaw(source: AnyCollection): Map<any, any> {
 
 function reactiveItemsByRaw(source: AnyCollection): Map<any, any> | null {
     for (const item of source.keys()) {
-        if (getRaw(item) !== item) return itemsByRaw(source);
+        if (isObject(item) && getRaw(item) !== item) return itemsByRaw(source);
     }
     return null;
 }
