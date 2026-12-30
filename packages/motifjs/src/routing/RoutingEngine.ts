@@ -18,7 +18,7 @@ import type { RouteSnapshot } from "./routerState";
 
 type StackLeave = { top: ComponentBase | null; retained: RetainedEntry | null; disposeAfter: ComponentBase[] };
 type StackMotion = { animate: boolean; pages: boolean; direction: NavigationDirection };
-type NavigationRun = { provider?: ServiceProvider; scope?: ServiceProvider; route: RouteSnapshot; committed: boolean; suppressed: ComponentBase[]; created: Array<[RouteItem, ComponentBase]> };
+type NavigationRun = { provider?: ServiceProvider; scope?: ServiceProvider; route: RouteSnapshot; committed: boolean; suppressed: ComponentBase[]; created: Array<[RouteItem, ComponentBase]>; over?: boolean };
 export type RouterHandover = { chain: RouteItem[]; instances: ComponentBase[]; given: (item: RouteItem | undefined) => boolean; engines: RoutingEngine[]; scroll?: Record<string, number> };
 type LeavingLink = { index: number; inst: ComponentBase; outlet: RouterView | null; keep: boolean };
 
@@ -347,7 +347,11 @@ export class RoutingEngine {
         try {
             await this._execute(path, nav, run);
         } finally {
-            if (!run.committed && run.scope) provider!._abandonNavigation(run.scope);
+            if (!run.committed) {
+                run.over = true;
+                this._dropUncommitted(run);
+                if (run.scope) provider!._abandonNavigation(run.scope);
+            }
             for (const inst of run.suppressed) if (!inst.isDisposed) inst.motif.options.transition._suppressEnter = false;
             this._idle();
         }
@@ -453,10 +457,37 @@ export class RoutingEngine {
         stack.putBack(entry);
     }
 
+    private _cacheCreated(item: RouteItem, inst: any, navVersion: number): any {
+        const current = navVersion === this._navVersion;
+        const cached = this.controlCache.get(item);
+        if (item.keepAlive === true && !this._instanceGiven(item) && inst instanceof ComponentBase && inst !== cached) {
+            if (this._closed) {
+                this._discard(inst);
+                return inst;
+            }
+            if (cached instanceof ComponentBase && !cached.isDisposed) {
+                if (!current || cached.parent || this._previousInstances.includes(cached)) {
+                    this._discard(inst);
+                    if (!this._previousInstances.includes(cached)) this._pendingActivate.add(cached);
+                    return cached;
+                }
+                this._discard(cached);
+            }
+        }
+        if (current || this._keepsInstance(item)) this.controlCache.set(item, inst);
+        return inst;
+    }
+
+    private _discard(inst: ComponentBase): void {
+        this._pendingActivate.delete(inst);
+        if (!inst.isDisposed && !inst.parent && !this._scopedPages.has(inst)) void this._depart(inst, null, true);
+    }
+
     private _noteCreated(run: NavigationRun, item: RouteItem, inst: any): void {
         if (!(inst instanceof ComponentBase) || this._keepsInstance(item)) return;
         this._uncommitted.add(inst);
         run.created.push([item, inst]);
+        if (run.over) this._dropUncommitted(run);
     }
 
     private _noteGivenInactive(item: RouteItem, inst: any): void {
@@ -584,7 +615,7 @@ export class RoutingEngine {
                 if (!control || control.isDisposed || this._uncommitted.has(control)) {
                     this.controlCache.delete(element);
                     const task = this.createInstance(element, run.scope, run.route).then(inst => {
-                        if (navVersion === this._navVersion || this._keepsInstance(element)) this.controlCache.set(element, inst);
+                        inst = this._cacheCreated(element, inst, navVersion);
                         controlList[i] = inst;
                         this._noteCreated(run, element, inst);
                         this._noteGivenInactive(element, inst);
@@ -598,7 +629,7 @@ export class RoutingEngine {
                 }
             } else {
                 const task = this.createInstance(element, run.scope, run.route).then(inst => {
-                    if (navVersion === this._navVersion || this._keepsInstance(element)) this.controlCache.set(element, inst);
+                    inst = this._cacheCreated(element, inst, navVersion);
                     controlList[i] = inst;
                     this._noteCreated(run, element, inst);
                     this._noteGivenInactive(element, inst);
@@ -1024,7 +1055,7 @@ export class RoutingEngine {
         const item = chain[index] as RouteItem;
         const created = await this.createInstance(item, this._rootProvider()?._currentScope(), this._shownRoute) as ComponentBase;
         if (navVersion !== this._navVersion) {
-            if (created instanceof ComponentBase && !created.isDisposed && !this._keepsInstance(item) && !created.parent) void this._depart(created, null, true);
+            if (created instanceof ComponentBase && !created.isDisposed && !this._instanceGiven(item) && this.controlCache.get(item) !== created && !created.parent) void this._depart(created, null, true);
             return null;
         }
         instances[index] = created;
