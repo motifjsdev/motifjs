@@ -64,7 +64,7 @@ export function sliceRemaining(host: ComponentBase): number {
 }
 
 export function sliceWanted(host: ComponentBase, c: ComponentBase): boolean {
-    if (host === releasing) return false;
+    if (host === releasing || c.isBuilt) return false;
     const chunk = chunkOf(host);
     if (chunk < 0) return false;
     if ((c.element as Node | null)?.nodeType === Node.COMMENT_NODE) return false;
