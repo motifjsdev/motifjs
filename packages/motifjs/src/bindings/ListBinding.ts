@@ -458,7 +458,7 @@ export class ListBinding implements IBaseBinding {
                     controls.move(comp, anchor);
                 }
             } catch { }
-            if (!isDropped(comp)) anchor = comp;
+            if (!comp.isDisposed && !isDropped(comp)) anchor = comp;
         }
     }
 }

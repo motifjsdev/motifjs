@@ -925,3 +925,91 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
         expect(list.renders()).toBe(2);
     });
 });
+
+describe('a list whose rows the application keeps and returns again', () => {
+    type Item = { id: number };
+    const ids = (...list: number[]): Item[] => list.map(id => ({ id }));
+    let errors: string[];
+    let spy: jest.SpyInstance;
+    beforeEach(() => {
+        errors = [];
+        spy = jest.spyOn(console, 'error').mockImplementation((...args: any[]) => { errors.push(args.map(String).join(' ')); });
+    });
+    afterEach(() => { spy.mockRestore(); });
+
+    const cell = (text: string, broken: () => boolean, tag: string) => {
+        const c = new Component(tag);
+        c.view = (): any => {
+            if (broken()) throw new Error('cell ' + text);
+            (c.element as HTMLElement).textContent = text;
+            return null;
+        };
+        return c;
+    };
+    const shapes = {
+        'rows of one element': (cells: (tag: string) => Component[]) => {
+            const row = new Component('li');
+            row.controls.add(...cells('b'));
+            return row;
+        },
+        'fragment rows': (cells: (tag: string) => Component[]) => {
+            const row = (motifFragment as any)({}) as Component;
+            row.controls.add(...cells('li'));
+            return row;
+        },
+    };
+    const mountKept = (chunk: number, shape: keyof typeof shapes, items: Item[], bad = 0) => {
+        const state = reactive({ items });
+        const kept = new Map<number, Component>();
+        const failing = { id: bad };
+        const ul = new Component('ul', { 'x-chunk': chunk });
+        ul.bindings.list(() => state.items, (o: Item) => {
+            const id = o.id;
+            if (!kept.has(id)) kept.set(id, shapes[shape](tag => [cell('a' + id, () => false, tag), cell('b' + id, () => failing.id === id, tag)]));
+            return kept.get(id)!;
+        });
+        app.run(host, ul);
+        const el = ul.element as HTMLElement;
+        const shows = async (...list: number[]) => {
+            const text = list.map(id => `a${id}b${id}`).join('');
+            await until(() => el.textContent === text, 1000).catch(() => { });
+            expect(el.textContent).toBe(text);
+        };
+        return { state, kept, failing, shows };
+    };
+    const changes: [string, (items: Item[]) => Item[], number[]][] = [
+        ['reversed', items => [...items].reverse(), [4, 3, 1]],
+        ['given a row in front', items => [{ id: 9 }, ...items], [9, 1, 3, 4]],
+        ['given a row at the end', items => [...items, { id: 9 }], [1, 3, 4, 9]],
+        ['reversed and given a row in front', items => [{ id: 9 }, ...[...items].reverse()], [9, 4, 3, 1]],
+        ['reversed and given a row at the end', items => [...[...items].reverse(), { id: 9 }], [4, 3, 1, 9]],
+    ];
+    const kinds = [0, 1, 4].flatMap(chunk => (Object.keys(shapes) as (keyof typeof shapes)[]).flatMap(shape => changes.map(([how, change, order]) => [chunk, shape, how, change, order] as const)));
+
+    test.each(kinds)('x-chunk %i, %s: a row that failed is returned again and the list is %s', async (chunk, shape, _how, change, order) => {
+        const { state, kept, failing, shows } = mountKept(chunk, shape, ids(1, 2, 3, 4), 2);
+        await until(() => errors.length > 0 && kept.size === 4);
+        await shows(1, 3, 4);
+        await until(() => kept.get(2)!.isDisposed);
+        failing.id = 0;
+        state.items = [...state.items];
+        await shows(1, 3, 4);
+        state.items = change(state.items);
+        await shows(...order);
+        state.items = [...state.items].reverse();
+        await shows(...[...order].reverse());
+        expect(errors).toHaveLength(1);
+    });
+
+    test.each(kinds)('x-chunk %i, %s: a row the application disposed is returned again and the list is %s', async (chunk, shape, _how, change, order) => {
+        const { state, kept, shows } = mountKept(chunk, shape, ids(1, 2, 3, 4));
+        await shows(1, 2, 3, 4);
+        await kept.get(2)!.dispose();
+        await shows(1, 3, 4);
+        state.items = change(state.items);
+        await shows(...order);
+        state.items = [...state.items].reverse();
+        await shows(...[...order].reverse());
+        expect(errors).toEqual([]);
+    });
+});
