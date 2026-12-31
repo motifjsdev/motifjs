@@ -191,6 +191,84 @@ describe('a component with a member of its own called application or provider', 
         expect(reported).toEqual([]);
     });
 
+    const others: [string, (gone: { app: Application, context: any }) => (c: Component) => void][] = [
+        ['a getter that gives Application.main', () => own('application', { get: () => Application.main })],
+        ['an application disposed earlier', gone => own('application', { value: gone.app, writable: true })],
+        ['a stored context of an application disposed earlier', gone => own('application', { value: gone.context, writable: true })],
+    ];
+    const gone = async () => {
+        const { app } = start('gone', 0);
+        const root = new Component('p');
+        app.run(host(), root);
+        const context = root.context;
+        await app.dispose();
+        return { app, context };
+    };
+
+    test.each(others.flatMap(([what, mark]) => [
+        [what, 'the page', mark, (app: Application, root: Component) => { app.run(host(), root); }] as const,
+        [what, 'the page layer', mark, (app: Application, root: Component) => { app.run(host(), new Component('p')); app.layer.controls.add(root); }] as const,
+    ]))('%s on a component in %s: the children keep their application when the next one starts', async (_what, _where, mark, put) => {
+        const add = mark(await gone());
+        const { app } = start('first', 1);
+        const { root } = page(add);
+        put(app, root);
+        const disposing = app.dispose();
+        start('next', 2).app.run(host(), new Component('p'));
+        await disposing;
+        expect(seen).toEqual(['built 1 first', 'disposing 1 first', 'disposed 1 first']);
+        expect(reported).toEqual([]);
+    });
+
+    test.each([['nothing else starts', false, 'first', 1], ['the next application starts meanwhile', true, 'next', 2]] as const)(
+        'a root of its own that holds an application disposed earlier uses the current application: %s', async (_when, restart, name, no) => {
+            const before = await gone();
+            const { app } = start('first', 1);
+            app.run(host(), new Component('p'));
+            const { child } = page(() => { });
+            const root = new Component(host());
+            own('application', { value: before.app, writable: true })(root);
+            root.build();
+            root.controls.add(child);
+            const disposing = app.dispose();
+            if (restart) start('next', 2).app.run(host(), new Component('p'));
+            await root.dispose();
+            await disposing;
+            expect(seen).toEqual(['built 1 first', `disposing ${no} ${name}`, `disposed ${no} ${name}`]);
+            expect(reported).toEqual([]);
+        });
+
+    test('a root of its own that holds an application disposed earlier is not tied to the one being disposed: it uses the next one', async () => {
+        const before = await gone();
+        const slow = () => {
+            let open = () => { };
+            const held = new Promise<void>(r => { open = r; });
+            return { open: () => { open(); }, part: Object.assign(new Component('i'), { disposeAsync: () => held }) as any };
+        };
+        const { app } = start('first', 1);
+        const shell = new Component('p');
+        const slowShell = slow();
+        shell.controls.add(slowShell.part);
+        app.run(host(), shell);
+        seen.length = 0;
+        const root = new Component(host());
+        own('application', { value: before.app, writable: true })(root);
+        const slowRoot = slow();
+        root.controls.add(slowRoot.part);
+        root.build();
+        root.onDisposing = () => { seen.push(`disposing ${root.getService(Session)?.no}`); };
+        root.onDisposed = () => { seen.push(`disposed ${root.getService(Session)?.no}`); };
+        const disposing = app.dispose();
+        const left = root.disposeAsync();
+        expect(seen).toEqual(['disposing 1']);
+        start('next', 2).app.run(host(), new Component('p'));
+        slowRoot.open();
+        await left;
+        slowShell.open();
+        await disposing;
+        expect(seen).toEqual(['disposing 1', 'disposed 2']);
+    });
+
     test('a component without a parent that is disposed with the application keeps its services when the next one starts', async () => {
         const { app } = start('first', 1);
         const { child: loose } = page(() => { });

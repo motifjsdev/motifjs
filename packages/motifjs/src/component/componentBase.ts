@@ -1178,13 +1178,17 @@ function ownApplication(c: any): Application | null {
 }
 
 function owningApplication(c: any): Application | null {
+        let marked = false;
         for (let p = c; p; p = p.parent) {
-                const app = rootApplications.get(p) ?? ownApplication(p);
-                if (app) return app;
+                const root = rootApplications.get(p);
+                if (root) return root;
+                const app = ownApplication(p);
+                if (app && app.state === 'disposing') return app;
+                if (app) marked = true;
                 const recorded = teardownApplications.get(p);
                 if (recorded) return recorded;
         }
-        return mainApplication() ?? null;
+        return marked ? null : mainApplication() ?? null;
 }
 
 function ownProvider(c: any): ServiceProvider | null {
