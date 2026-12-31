@@ -7,6 +7,7 @@ All notable changes to `@motifx/core`, `@motifx/compiler` and `@motifx-community
 ### Check when updating
 
 - **Guards and middleware see an address in the letter case of the route definition.** With the route `/Admin/{id}`, both `/admin/5` and `/ADMIN/5` reach them as `/Admin/5`. A guard that compares the path in other letters (`to.path.startsWith('/admin')`) no longer matches and leaves the page unprotected: write the path as the route defines it, or check `to.meta`.
+- **`TransportTo` reports every child that throws while it is sent to the slot**, one report each, and sends the others. Before, sending stopped at the first error with a single report.
 
 ## 2.0.0
 

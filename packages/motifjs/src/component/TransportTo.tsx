@@ -7,6 +7,17 @@ import { EventArgs } from "./types";
 import { Transport } from "./Transport";
 import { Component } from "./Component";
 import { contentBlocks } from "./contentBlockRegistry";
+import { reportError } from "../common/diagnostics";
+import { TRANSITION_SLOT } from "./optionsSlots";
+
+function isLeaving(child: ComponentBase): boolean {
+    return child.isDisposed || typeof (child as any)._disposing?.then === 'function';
+}
+
+function hasLeaveTransition(child: ComponentBase): boolean {
+    const options = (child as any)._motif?.options;
+    return !child.isDisposed && child.element?.nodeType === 1 && !!(options?.transitionOut || options?.[TRANSITION_SLOT]);
+}
 
 export class TransportTo extends Component<any, { name: string }> {
     private _onAddRef?: (c: ComponentBase) => void;
@@ -28,10 +39,33 @@ export class TransportTo extends Component<any, { name: string }> {
                 slot.clearSlot?.();
             }
             const all = [...(this.childs || []), ...this.controls.items];
-            Transporter.transportMany(all, slot);
-            this._rememberTransported(all);
+            this._send(all, slot, error => reportError('MJX123', error, String(SLOT_REGISTERED_EVENT)));
         }
     };
+
+    private _send(children: ComponentBase[], slot: ComponentBase, failed: (error: unknown) => void) {
+        this._rememberTransported(children);
+        for (const child of children) {
+            try { this._deliver(child, slot); } catch (error) { failed(error); }
+        }
+    }
+
+    private _deliver(child: ComponentBase, slot: ComponentBase) {
+        if (isLeaving(child) && (child.parent?.isDisposed || !hasLeaveTransition(child))) return;
+        Transporter.transport(child, slot);
+        if (!isLeaving(child)) return;
+        if (hasLeaveTransition(child)) this._leaveInSlot(child, slot);
+        else void detachBeforeDispose(child, true);
+    }
+
+    private _leaveInSlot(child: ComponentBase, slot: ComponentBase) {
+        const element = child.element as Element;
+        const left = () => {
+            slot.controls?.silentUnlink(child);
+            element.remove();
+        };
+        (child as any)._disposing.then(left, left);
+    }
 
     private _rememberTransported(children: ComponentBase[]) {
         const kept = this._transported.filter(c => !c.isDisposed);
@@ -59,8 +93,7 @@ export class TransportTo extends Component<any, { name: string }> {
                 slot.clearSlot?.();
             }
             const all = [...(this.childs || []), ...this.controls.items];
-            Transporter.transportMany(all, slot);
-            this._rememberTransported(all);
+            this._send(all, slot, error => reportError('MJX122', error, 'initializeComponent'));
         }
 
         this._slotRegisteredListener = Application.main.on(SLOT_REGISTERED_EVENT, this._handleSlotChange as any);
@@ -74,8 +107,8 @@ export class TransportTo extends Component<any, { name: string }> {
             this.motif.trigger('controladded', { control: child });
             const currentSlot = TransportRegistry.getSlot(this.props.name);
             if (currentSlot) {
-                Transporter.transport(child, currentSlot);
                 this._rememberTransported([child]);
+                this._deliver(child, currentSlot);
             }
         };
         this._onRemoveRef = (child: ComponentBase) => {

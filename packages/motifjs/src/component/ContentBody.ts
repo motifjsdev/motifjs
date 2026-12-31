@@ -2,7 +2,8 @@
 import { Component } from "./Component";
 import { ComponentBase, IBaseProp } from "./componentBase";
 import { EventArgs } from "./types";
-import { reportWarning } from "../common/diagnostics";
+import { callReported, reportWarning } from "../common/diagnostics";
+import { Disposable } from "../disposable/Disposable";
 
 
 // const ContentBodyCollection = new Map<string, ContentBody>();
@@ -34,7 +35,12 @@ export class ContentBlock extends Component<any, ContentBlockProps> {
         this.controls.onAdd = forward;
         this.controls.onAddBeforeBuild = forward;
         if (this.childs) {
-            this.controls.add(...this.childs);
+            try {
+                this.controls.add(...this.childs);
+            } catch (error) {
+                releaseBlock(this);
+                throw error;
+            }
         }
 
     }
@@ -43,7 +49,7 @@ export class ContentBlock extends Component<any, ContentBlockProps> {
         var cb = ContentBodyCollectionHandable.get(this.props.target);
         if (cb) {
             this.controls.items.forEach(x => { x.motif.options["ownerContentBlock"] = this; });
-            cb.controls.add(...this.controls.items);
+            for (const x of [...this.controls.items]) callReported(() => { cb!.controls.add(x); }, 'MJX122', 'onConfigured');
         } else {
             this.context.on(changeBodyCollectionHandler, () => {
                 var cb = ContentBodyCollectionHandable.get(this.props.target);
@@ -68,6 +74,16 @@ export class ContentBlock extends Component<any, ContentBlockProps> {
     }
 
 }
+
+function releaseBlock(block: ContentBlock): void {
+    const cb = ContentBodyCollectionHandable.get(block.props.target);
+    for (const child of [...cb?.controls.items ?? []]) {
+        if (child.motif.options["ownerContentBlock"] === block) cb!.controls.remove(child);
+    }
+    block.controls.clear();
+    Disposable.prototype.dispose.call(block);
+}
+
 interface ContentBodyProps {
     name: string,
     onConfig?: any
