@@ -1,5 +1,5 @@
 import { ControlCollection } from "../core/ControlCollection";
-import { sliceWanted, sliceDefer } from "./slices";
+import { sliceWanted, sliceDefer, sliceLetIn, unslice } from "./slices";
 import { dom, windowOf } from "../core/dom";
 import { Disposable } from "../disposable/Disposable";
 import { IClass } from "../common/IAttribute";
@@ -1825,6 +1825,7 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
         public set isWait(value: boolean) {
                 /* @DEV-ONLY */ if (((this._flags & F_WAIT) !== 0) !== value) componentEvent('component:wait', this, { waiting: value });
                 this._flags = value ? this._flags | F_WAIT : this._flags & ~F_WAIT;
+                if (value && hasFlag(this, F_SLICED)) unslice(this);
                 if (this.isBuilt) {
                         if (value) {
                                 this.motif.hide();
@@ -1836,7 +1837,8 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
                         return;
                 }
                 if (value === false && this.parent && this.parent.isBuilt && (this._flags & F_BUILDING) === 0) {
-                        ComponentHelper.internalBuild.call(this.parent, this);
+                        if (hasFlag(this, F_SLICED)) sliceLetIn(this, () => ComponentHelper.internalBuild.call(this.parent!, this));
+                        else ComponentHelper.internalBuild.call(this.parent, this);
                 }
 
         }

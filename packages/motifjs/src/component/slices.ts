@@ -64,6 +64,10 @@ export function sliceRemaining(host: ComponentBase): number {
 }
 
 export function sliceWanted(host: ComponentBase, c: ComponentBase): boolean {
+    if (hasFlag(c, F_SLICED)) {
+        unslice(c);
+        return false;
+    }
     if (host === releasing || c.isBuilt) return false;
     const chunk = chunkOf(host);
     if (chunk < 0) return false;
@@ -87,7 +91,7 @@ function findRow(c: ComponentBase): ComponentBase | null {
     return null;
 }
 
-function unslice(c: ComponentBase): ComponentBase | undefined {
+export function unslice(c: ComponentBase): ComponentBase | undefined {
     setFlag(c, F_SLICED, false);
     const row = slicedRows.get(c);
     if (row) slicedRows.delete(c);
@@ -106,10 +110,10 @@ export function sliceCancel(c: ComponentBase): void {
 }
 
 export function sliceDefer(c: ComponentBase, host: ComponentBase): void {
+    if (!c.isWait) c.isWait = true;
     setFlag(c, F_SLICED, true);
     const row = findRow(c);
     if (row && row !== c && hasFlag(row, F_BUILDING)) slicedRows.set(c, row);
-    if (!c.isWait) c.isWait = true;
     let q = queues.get(host);
     if (q === undefined) queues.set(host, q = { items: [], head: 0 });
     q.items.push(c);
@@ -134,9 +138,9 @@ function schedulePump(): void {
     nextFrame(pump);
 }
 
-function releaseChild(c: ComponentBase, madeIn: ComponentBase | undefined): void {
+export function sliceLetIn(c: ComponentBase, build: () => void, madeIn = slicedRows.get(c)): void {
     try {
-        c.isWait = false;
+        build();
     } catch (error) {
         const row = findRow(c);
         if (row && (row === c || row === madeIn)) listOf(row.parent)?._rowFailed(row);
@@ -149,7 +153,7 @@ function release(c: ComponentBase, host: ComponentBase): void {
     releasing = host;
     try {
         if (hasFlag(c, F_ROW_SLOT)) (c as any)._materialize();
-        else releaseChild(c, madeIn);
+        else sliceLetIn(c, () => { c.isWait = false; }, madeIn);
     } catch (error) {
         reportError('MJX130', error);
     } finally {
@@ -164,7 +168,7 @@ function releaseNext(entry: HostTurn): boolean {
         q.items[q.head++] = undefined;
         queued--;
         if (c.isDisposed || !hasFlag(c, F_SLICED)) continue;
-        if (!c.isWait) {
+        if (!c.isWait && c.isBuilt) {
             unslice(c);
             continue;
         }

@@ -383,6 +383,7 @@ export class ListBinding implements IBaseBinding {
     }
 
     private _addRow(row: ComponentBase, index: number, failures: RowFailure[], at?: number) {
+        if (isDropped(row)) return;
         const controls = this.container.controls;
         try {
             if (at === undefined) controls.add(row); else controls.add(at, row);
@@ -457,9 +458,13 @@ export class ListBinding implements IBaseBinding {
                     controls.move(comp, anchor);
                 }
             } catch { }
-            anchor = comp;
+            if (!isDropped(comp)) anchor = comp;
         }
     }
+}
+
+function isDropped(row: ComponentBase): boolean {
+    return hasFlag(row, F_ROW_FAILED) && !hasFlag(row, F_ROW_SLOT);
 }
 
 function isPermutation(sources: number[], components: ComponentBase[], owner: ComponentBase): boolean {
