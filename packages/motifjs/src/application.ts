@@ -287,6 +287,7 @@ export class Application {
     }
 
     public _restartServices(): void {
+        if (this._layer) (this._layer as any).provider = this.provider;
         if (this._state !== 'running') return;
         (this.appShell as any).provider = this.provider;
         this._startServices();

@@ -233,3 +233,91 @@ describe('startup singletons and rebuild()', () => {
         expect(made).toBe(1);
     });
 });
+
+describe('the page layer and rebuild()', () => {
+    let made: Session[] = [];
+    class Session {
+        disposed = 0;
+        constructor() { made.push(this); }
+        dispose() { this.disposed++; }
+    }
+    const create = () => {
+        made = [];
+        const builder = Application.CreateBuilder();
+        builder.services.addSingleton(Session, { useClass: Session });
+        app = builder.build();
+        return builder;
+    };
+    const toast = () => {
+        const inner = new Component('span');
+        const outer = new Component('div');
+        outer.controls.add(inner);
+        app!.layer.controls.add(outer);
+        return { outer, inner };
+    };
+
+    test('rebuild() while running: the components of the layer and the page get the same new services', async () => {
+        const builder = create();
+        const root = new Component('main');
+        app!.run(host(), root);
+        const { outer, inner } = toast();
+        const first = inner.getService(Session)!;
+        builder.rebuild();
+        const second = app!.provider.get(Session);
+        expect(second).not.toBe(first);
+        expect(root.getService(Session)).toBe(second);
+        for (const c of [app!.layer, outer, inner]) {
+            expect(c.getService(Session)).toBe(second);
+            expect(c.serviceProvider).toBe(app!.provider);
+        }
+        expect(made).toEqual([first, second]);
+        await tick();
+        expect(first.disposed).toBe(1);
+        expect(second.disposed).toBe(0);
+    });
+
+    test('rebuild() before run(): a layer made earlier gets the new services', () => {
+        const builder = create();
+        const { outer, inner } = toast();
+        builder.rebuild();
+        const root = new Component('main');
+        app!.run(host(), root);
+        const session = root.getService(Session);
+        expect(session).toBeInstanceOf(Session);
+        for (const c of [app!.layer, outer, inner]) expect(c.getService(Session)).toBe(session);
+        expect(made).toEqual([session]);
+    });
+
+    test('rebuild() twice: the layer follows the last provider', async () => {
+        const builder = create();
+        app!.run(host(), new Component('main'));
+        const { inner } = toast();
+        inner.getService(Session);
+        builder.rebuild();
+        const second = inner.getService(Session);
+        builder.rebuild();
+        const third = inner.getService(Session);
+        expect(third).not.toBe(second);
+        expect(third).toBe(app!.provider.get(Session));
+        expect(made).toHaveLength(3);
+        await tick();
+        expect(made.map(s => s.disposed)).toEqual([1, 1, 0]);
+    });
+
+    test('a component added to the layer after rebuild(), and one nested in it, get the new services until they are disposed', async () => {
+        const builder = create();
+        app!.run(host(), new Component('main'));
+        const layer = app!.layer;
+        builder.rebuild();
+        expect(app!.layer).toBe(layer);
+        const { outer, inner } = toast();
+        const session = app!.provider.get(Session);
+        const seen: any[] = [];
+        inner.onDisposing = () => { seen.push(inner.getService(Session)); };
+        expect(outer.getService(Session)).toBe(session);
+        expect(inner.getService(Session)).toBe(session);
+        await app!.dispose();
+        expect(seen).toEqual([session]);
+        expect(made).toEqual([session]);
+    });
+});
