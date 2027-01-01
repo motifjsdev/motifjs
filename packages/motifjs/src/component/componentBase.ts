@@ -1830,6 +1830,10 @@ export abstract class ComponentBase<TElement extends ElementType = any, TProps e
                         if (value) {
                                 this.motif.hide();
                         } else if (this.isVisible && this.parent && waitsAtTrace(this.parent, this)) {
+                                if (!this._disposing) {
+                                        this._base._leaveRun = null;
+                                        void this.motif.stopAnimations();
+                                }
                                 ComponentHelper.internalBuild.call(this.parent, this);
                         } else {
                                 this.motif.show();
