@@ -861,7 +861,7 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
             await turns(later);
             const child = rows[0].controls.items[1];
             child.isWait = true;
-            await until(() => texts(el).includes('c2'));
+            await until(() => texts(el).length >= held.length);
             await tick(40);
             expect(child.isWait).toBe(true);
             expect(texts(el)).toEqual(held);
@@ -875,7 +875,7 @@ describe('list binding under x-chunk: rows are created lazily, a chunk per frame
             const child = rows[0].controls.items[1];
             child.isWait = false;
             child.isWait = true;
-            await until(() => texts(el).includes('c2'));
+            await until(() => texts(el).length >= held.length);
             await tick(40);
             expect(child.isWait).toBe(true);
             expect(texts(el)).toEqual(held);
