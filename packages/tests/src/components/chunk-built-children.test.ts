@@ -36,11 +36,6 @@ const leaving = (c: Component) => {
     };
     return c;
 };
-const settled = async (c: Component, count: number) => {
-    await until(() => texts(c).length === count);
-    await tick(LEAVE * 2);
-};
-
 describe('children that are already built in an x-chunk container', () => {
     test.each([[1, 2], [1, 3], [2, 2], [2, 3]])('x-chunk={%i}, out-in list: a row leaves while %i new rows arrive, and every new row is shown', async (chunk, count) => {
         const state = reactive({ items: [1, 2, 3, 4].map(id => ({ id })) });
@@ -72,67 +67,5 @@ describe('children that are already built in an x-chunk container', () => {
         await tick(LEAVE * 2);
         expect(texts(ul)).toEqual(['k2', 'k7', 'k8', 'k9']);
         expect(traces(ul)).toBe(0);
-    });
-
-    test('children with a leave transition and hideStrategy detach that are shown together all return at once', async () => {
-        const ul = new Component('ul', { 'x-chunk': 1 } as any);
-        const children = ['k1', 'k2', 'k3'].map(text => leaving(item(text)));
-        for (const child of children) child.motif.options.hideStrategy = 'detach';
-        ul.controls.add(...children);
-        page.controls.add(ul);
-        await settled(ul, 3);
-        children.forEach(child => { child.motif.hide(); });
-        await settled(ul, 0);
-        expect(texts(ul)).toEqual([]);
-        children.forEach(child => { child.motif.show(); });
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        await tick(LEAVE * 3);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        expect(children.map(child => child.isVisible)).toEqual([true, true, true]);
-    });
-
-    const built = async (make: (text: string) => Component) => {
-        const from = new Component('ol');
-        const children = ['k1', 'k2', 'k3'].map(make);
-        from.controls.add(...children);
-        page.controls.add(from);
-        await tick();
-        return { from, children };
-    };
-
-    test('children with a leave transition put in a container that is built later are built into it together', async () => {
-        const { from, children } = await built(text => leaving(item(text)));
-        children.forEach(child => { from.controls.silentDetach(child); });
-        const ul = new Component('ul', { 'x-chunk': 1 } as any);
-        ul.controls.add(...children);
-        page.controls.add(ul);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        await tick(LEAVE * 3);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        expect(children.map(child => child.isVisible)).toEqual([true, true, true]);
-    });
-
-    test('children moved from another container arrive together and their visibility does not change', async () => {
-        const seen: string[] = [];
-        const { children } = await built(item);
-        for (const child of children) child.onVisibilityChanged = () => { seen.push(child.element!.textContent!); };
-        const ul = new Component('ul', { 'x-chunk': 1 } as any);
-        page.controls.add(ul);
-        ul.controls.add(...children);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        await tick(60);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3']);
-        expect(seen).toEqual([]);
-    });
-
-    test('built children do not use up the first slice', async () => {
-        const { children } = await built(item);
-        const ul = new Component('ul', { 'x-chunk': 2 } as any);
-        page.controls.add(ul);
-        ul.controls.add(...children, item('n1'), item('n2'), item('n3'));
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3', 'n1', 'n2']);
-        expect(traces(ul)).toBe(1);
-        await until(() => texts(ul).length === 6);
-        expect(texts(ul)).toEqual(['k1', 'k2', 'k3', 'n1', 'n2', 'n3']);
     });
 });

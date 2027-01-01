@@ -128,6 +128,16 @@ describe('a built child that is put back while it leaves', () => {
         expect([row.isVisible, row.isWait, row.parent]).toEqual([true, false, archive]);
     });
 
+    test('put in an x-chunk list: its leave animation is stopped on its turn', async () => {
+        const rows = await built(leaving(note('a'), 400), leaving(note('b'), 400));
+        const ul = chunked(1);
+        ul.controls.add(...rows);
+        await until(() => texts(ul) === 'ab');
+        await tick();
+        expect(ended).toEqual(['cancel']);
+        await settled(ul, 'ab', 400);
+    });
+
     test.each([
         ['isWait = true is written again', (row: Component, _to: Component) => { row.isWait = true; }],
         ['it is added again', (row: Component, to: Component) => { to.controls.add(row); }],
