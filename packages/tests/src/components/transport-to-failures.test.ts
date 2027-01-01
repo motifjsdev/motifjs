@@ -353,6 +353,49 @@ describe('a child of TransportTo that throws while it is sent to the slot', () =
             expect(reported).toEqual([]);
         });
 
+        test.each(kinds.flatMap(([kind, give]) => modes.map(mode => [kind, mode, give] as const)))('%s, a second %s slot is built from its own onDisposing: it leaves in the new slot', async (_kind, mode, give) => {
+            const first = slot(mode);
+            let second: Component | undefined;
+            const children = names.map(name => command(name));
+            const print = give(children[1]);
+            print.onDisposing = () => { second ??= slot(mode); };
+            const to = new TransportTo({ name: 'commands', childs: children } as any);
+            page.controls.add(to);
+            expect(texts(first)).toEqual(names);
+            void print.dispose();
+            const header = second!;
+            expect(texts(header)).toEqual(names);
+            await running(print);
+            await tick();
+            expect(texts(header)).toEqual(names);
+            expect(print.isDisposed).toBe(false);
+            await ends(header, print, ['Save', 'Close']);
+            await to.dispose();
+            await until(() => live.size === 0);
+            expect(buttons(header)).toBe(0);
+            expect(buttons(first)).toBe(0);
+            expect(reported).toEqual([]);
+        });
+
+        test.each(modes)('a second %s slot is built from onDisposing of a child whose dispose fails: it leaves the new slot', async (mode) => {
+            const first = slot(mode);
+            let second: Component | undefined;
+            const print = animated(command('Print'));
+            print.motif.setDisposable(() => { throw new Error('Print'); });
+            print.onDisposing = () => { second ??= slot(mode); };
+            const to = new TransportTo({ name: 'commands', childs: [command('Save'), print] } as any);
+            page.controls.add(to);
+            expect(texts(first)).toEqual(['Save', 'Print']);
+            let failure: any;
+            print.dispose().catch(e => { failure = e; });
+            const leave = await running(print);
+            expect(texts(second!)).toEqual(['Save', 'Print']);
+            leave.end();
+            await until(() => failure !== undefined && buttons(second!) === 1);
+            expect(failure.message).toBe('Print');
+            expect(texts(second!)).toEqual(['Save']);
+        });
+
         test.each(modes)('a slot is removed and is gone before its children have left it: the next %s slot reports nothing', async (mode) => {
             const first = slot(mode);
             const children = names.map(name => command(name));

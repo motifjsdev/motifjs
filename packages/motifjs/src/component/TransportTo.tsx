@@ -60,11 +60,18 @@ export class TransportTo extends Component<any, { name: string }> {
 
     private _leaveInSlot(child: ComponentBase, slot: ComponentBase) {
         const element = child.element as Element;
+        let awaited = (child as any)._disposing;
         const left = () => {
+            const current = (child as any)._disposing;
+            if (current !== awaited && typeof current?.then === 'function') {
+                awaited = current;
+                current.then(left, left);
+                return;
+            }
             slot.controls?.silentUnlink(child);
             element.remove();
         };
-        (child as any)._disposing.then(left, left);
+        awaited.then(left, left);
     }
 
     private _rememberTransported(children: ComponentBase[]) {
